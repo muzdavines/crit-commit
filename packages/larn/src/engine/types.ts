@@ -376,6 +376,8 @@ export interface MonsterDef {
   gold: number; // gold to drop on death
   hitpoints: number; // max hp
   experience: number; // exp on kill
+  stealth?: boolean; // true for ROTHE, POLTERGEIST, VAMPIRE
+  halfSpeed?: boolean; // true for TROGLODYTE, HOBGOBLIN, METAMORPH, XVART, INVISIBLESTALKER, ICELIZARD
 }
 
 // ============================================================================

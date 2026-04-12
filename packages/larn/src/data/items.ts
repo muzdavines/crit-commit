@@ -343,3 +343,23 @@ export const DND_STORE_ITEMS: StoreDndItem[] = [
   { cost: 610, objType: OSCROLL, arg: 22, available: 1 },
   { cost: 3000, objType: OSCROLL, arg: 23, available: 0 },
 ];
+
+// Helper functions for dungeon generation
+import type { RNG } from '../engine/rng.js';
+
+/**
+ * Get a random potion index for dungeon placement
+ */
+export function getRandomPotion(rng: RNG): number {
+  // Pick from available potion types (0-23, excluding 21 which is special)
+  const potionIndices = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 23];
+  return potionIndices[rng.rnd0(potionIndices.length)];
+}
+
+/**
+ * Get a random scroll index for dungeon placement
+ */
+export function getRandomScroll(rng: RNG): number {
+  // Pick from available scroll types (0-23)
+  return rng.rnd0(24);
+}
