@@ -80,13 +80,14 @@ export function agentDecideAction(state: GameState): AgentAction {
 
   // TIER 5: OBJECT INTERACTION
   if (currentCell.object !== ObjectType.OFLOOR && currentCell.object !== ObjectType.OWALL) {
-    if (canInteractWith(currentCell.object)) {
+    if (canInteractWith(currentCell.object, state.player.x, state.player.y, state.player.currentLevel)) {
+      markInteracted(state.player.x, state.player.y, state.player.currentLevel);
       return { type: 'interact' };
     }
   }
 
   // TIER 6: NAVIGATION
-  // Check for stairs down
+  // Always try to reach stairs if we should descend
   const stairsDown = findStairsDown(level);
   if (stairsDown && shouldDescend(state)) {
     const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
@@ -96,23 +97,43 @@ export function agentDecideAction(state: GameState): AgentAction {
     }
   }
 
-  // Explore unexplored areas
-  const unexplored = findNearestUnexplored(level, state.player.x, state.player.y);
-  if (unexplored) {
-    const path = findPathTo(level, state.player.x, state.player.y, unexplored.x, unexplored.y);
+  // Explore: BFS from player to find nearest reachable frontier cell
+  // (a walkable cell adjacent to at least one unknown cell)
+  const frontierTarget = findNearestFrontier(level, state.player.x, state.player.y);
+  if (frontierTarget) {
+    const path = findPathTo(level, state.player.x, state.player.y, frontierTarget.x, frontierTarget.y);
     if (path.length > 1) {
       const next = path[1];
       return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
     }
   }
 
-  // Random movement if nothing else to do
+  // If no frontier exists but stairs do, head for stairs regardless
+  if (stairsDown) {
+    const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
+    if (path.length > 1) {
+      const next = path[1];
+      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+    }
+  }
+
+  // Random walk as last resort (shuffle directions to avoid oscillation)
   const possibleMoves = [
     { dx: -1, dy: 0 },
     { dx: 1, dy: 0 },
     { dx: 0, dy: -1 },
     { dx: 0, dy: 1 },
+    { dx: -1, dy: -1 },
+    { dx: 1, dy: -1 },
+    { dx: -1, dy: 1 },
+    { dx: 1, dy: 1 },
   ];
+
+  // Fisher-Yates shuffle using game RNG
+  for (let i = possibleMoves.length - 1; i > 0; i--) {
+    const j = state.rng.rnd0(i + 1);
+    [possibleMoves[i], possibleMoves[j]] = [possibleMoves[j], possibleMoves[i]];
+  }
 
   for (const move of possibleMoves) {
     const nx = state.player.x + move.dx;
@@ -351,25 +372,66 @@ function findPathTo(level: Level, fromX: number, fromY: number, toX: number, toY
 }
 
 /**
- * Find the nearest unexplored cell
+ * BFS from the player to find the nearest reachable frontier cell.
+ * A frontier cell is a walkable, known cell that is adjacent to at least one unknown cell.
+ * This guarantees the agent always moves toward *reachable* unexplored territory.
  */
-function findNearestUnexplored(level: Level, fromX: number, fromY: number): Position | null {
-  let nearest: Position | null = null;
-  let nearestDist = Infinity;
+function findNearestFrontier(level: Level, fromX: number, fromY: number): Position | null {
+  const visited = new Set<string>();
+  const queue: Position[] = [{ x: fromX, y: fromY }];
+  visited.add(`${fromX},${fromY}`);
 
-  for (let x = 0; x < MAXX; x++) {
-    for (let y = 0; y < MAXY; y++) {
-      if (!level.cells[x][y].known && level.cells[x][y].object !== ObjectType.OWALL) {
-        const dist = Math.max(Math.abs(x - fromX), Math.abs(y - fromY));
-        if (dist < nearestDist) {
-          nearestDist = dist;
-          nearest = { x, y };
-        }
+  let qIdx = 0;
+  while (qIdx < queue.length) {
+    const current = queue[qIdx++];
+
+    // Check if this cell borders any unknown cell — that makes it a frontier
+    if (isFrontierCell(level, current.x, current.y)) {
+      // Don't return the player's own position
+      if (current.x !== fromX || current.y !== fromY) {
+        return current;
+      }
+    }
+
+    // Expand BFS to walkable neighbors
+    const dirs = [
+      { x: current.x - 1, y: current.y },
+      { x: current.x + 1, y: current.y },
+      { x: current.x, y: current.y - 1 },
+      { x: current.x, y: current.y + 1 },
+    ];
+
+    for (const next of dirs) {
+      if (next.x < 0 || next.x >= MAXX || next.y < 0 || next.y >= MAXY) continue;
+      const key = `${next.x},${next.y}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+
+      const cell = level.cells[next.x][next.y];
+      if (cell.object !== ObjectType.OWALL && !cell.monster) {
+        queue.push(next);
       }
     }
   }
 
-  return nearest;
+  return null;
+}
+
+/**
+ * A cell is a "frontier" if it's walkable and at least one of its 4 neighbors is unknown.
+ */
+function isFrontierCell(level: Level, x: number, y: number): boolean {
+  const dirs = [[-1, 0], [1, 0], [0, -1], [0, 1]];
+  for (const [dx, dy] of dirs) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (nx >= 0 && nx < MAXX && ny >= 0 && ny < MAXY) {
+      if (!level.cells[nx][ny].known) {
+        return true;
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -422,19 +484,44 @@ function shouldDescend(state: GameState): boolean {
 }
 
 /**
- * Check if we can interact with an object
+ * Track cells we've already interacted with to avoid infinite loops
  */
-function canInteractWith(objectType: ObjectType): boolean {
-  return (
+const interactedCells = new Set<string>();
+
+/**
+ * Reset interaction tracking (call when starting a new game/level)
+ */
+export function resetInteractionTracking(): void {
+  interactedCells.clear();
+}
+
+/**
+ * Check if we can interact with an object (and haven't already)
+ */
+function canInteractWith(objectType: ObjectType, x: number, y: number, floor: number): boolean {
+  // Only interact with objects that have actual handlers in objects-engine
+  const interactable =
     objectType === ObjectType.OALTAR ||
     objectType === ObjectType.OTHRONE ||
     objectType === ObjectType.OFOUNTAIN ||
     objectType === ObjectType.OCOOKIE ||
     objectType === ObjectType.OBOOK ||
-    objectType === ObjectType.OENTRANCE ||
-    objectType === ObjectType.ODEADTHRONE ||
-    objectType === ObjectType.OTHRONE2
-  );
+    objectType === ObjectType.OCLOSEDDOOR;
+
+  if (!interactable) return false;
+
+  // Don't re-interact with the same cell (altars/fountains can be used once)
+  const key = `${floor}:${x},${y}`;
+  if (interactedCells.has(key)) return false;
+
+  return true;
+}
+
+/**
+ * Mark a cell as interacted with
+ */
+function markInteracted(x: number, y: number, floor: number): void {
+  interactedCells.add(`${floor}:${x},${y}`);
 }
 
 /**

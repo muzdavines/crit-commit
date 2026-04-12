@@ -5,8 +5,8 @@
 
 import { RNG } from './rng.js';
 import { generateAllLevels } from './dungeon.js';
-import { GameState, PlayerState, Level, RunResult, TurnLogEntry, MAXLEVEL, TOTALLEVELS, MAXINVEN, SpellId, ObjectType } from './types.js';
-import { agentDecideAction, AgentAction } from './agent-ai.js';
+import { GameState, PlayerState, Level, RunResult, TurnLogEntry, MAXX, MAXY, MAXLEVEL, TOTALLEVELS, MAXINVEN, SpellId, ObjectType } from './types.js';
+import { agentDecideAction, AgentAction, resetInteractionTracking } from './agent-ai.js';
 import { moveMonsters } from './monster-ai.js';
 import { tickStatusEffects } from './status.js';
 import { hitMonster, hitPlayer } from './combat.js';
@@ -16,11 +16,18 @@ import { interactWithObject } from './objects-engine.js';
 
 const MAX_TURNS = 30000;
 
+/** Options for runGame */
+export interface RunGameOptions {
+  /** Store full map snapshots and player state each turn (needed for playback, costs memory) */
+  storeSnapshots?: boolean;
+}
+
 /**
  * Run a complete game simulation with given seed
  */
-export function runGame(seed: number): RunResult {
+export function runGame(seed: number, options?: RunGameOptions): RunResult {
   const rng = new RNG(seed);
+  resetInteractionTracking();
 
   // Initialize game state
   const state: GameState = {
@@ -70,9 +77,17 @@ export function runGame(seed: number): RunResult {
   // Recalculate stats
   recalcStats(state.player);
 
+  const storeSnapshots = options?.storeSnapshots ?? false;
+
   // Game loop
   const log: TurnLogEntry[] = [];
   let causeOfDeath = 'unknown';
+
+  // Reveal cells around the player's starting position
+  {
+    const startLevel = state.levels[state.player.currentLevel];
+    if (startLevel) revealAroundPlayer(startLevel, state.player.x, state.player.y);
+  }
 
   while (state.turnCount < MAX_TURNS && state.player.hp > 0) {
     state.turnCount++;
@@ -90,6 +105,9 @@ export function runGame(seed: number): RunResult {
     // Execute action
     const actionStr = executeAction(state, action, rng, turnEvents);
 
+    // Reveal cells around the player after movement
+    revealAroundPlayer(level, state.player.x, state.player.y);
+
     // Process monster movement and attacks
     moveMonsters(state, rng);
     processMonsterAttacks(state, rng, turnEvents);
@@ -104,25 +122,56 @@ export function runGame(seed: number): RunResult {
       break;
     }
 
-    // Log turn
-    if (state.turnCount % 10 === 0 || state.player.hp !== initialHP) {
-      const logEntry: TurnLogEntry = {
-        turn: state.turnCount,
-        playerPos: { x: state.player.x, y: state.player.y },
-        playerHP: state.player.hp,
-        playerMana: state.player.spells,
-        playerLevel: state.player.level,
-        currentFloor: state.player.currentLevel,
-        action: actionStr,
-        events: turnEvents,
-      };
+    // Log turn (snapshots are expensive — only store when needed for playback)
+    const logEntry: TurnLogEntry = {
+      turn: state.turnCount,
+      playerPos: { x: state.player.x, y: state.player.y },
+      playerHP: state.player.hp,
+      playerMana: state.player.spells,
+      playerLevel: state.player.level,
+      currentFloor: state.player.currentLevel,
+      action: actionStr,
+      events: turnEvents,
+    };
 
-      if (state.turnCount % 100 === 0) {
+    if (storeSnapshots) {
+      // Store map snapshot every 3 turns to keep memory manageable
+      // (30k turns × 67×17 cells = too much for full-turn snapshots)
+      if (state.turnCount % 3 === 1 || state.turnCount === 1) {
         logEntry.mapSnapshot = copyMapSnapshot(level);
       }
-
-      log.push(logEntry);
+      logEntry.playerState = {
+        hpMax: state.player.hpMax,
+        spellsMax: state.player.spellsMax,
+        experience: state.player.experience,
+        gold: state.player.gold,
+        armorClass: state.player.armorClass,
+        weaponClass: state.player.weaponClass,
+        strength: state.player.strength,
+        intelligence: state.player.intelligence,
+        wisdom: state.player.wisdom,
+        constitution: state.player.constitution,
+        dexterity: state.player.dexterity,
+        charisma: state.player.charisma,
+        weapon: state.player.weapon,
+        armor: state.player.armor,
+        shield: state.player.shield,
+        protectionTime: state.player.protectionTime,
+        dexCount: state.player.dexCount,
+        strCount: state.player.strCount,
+        hasteself: state.player.hasteself,
+        invisibility: state.player.invisibility,
+        fireResistance: state.player.fireResistance,
+        giantStr: state.player.giantStr,
+        heroism: state.player.heroism,
+        globe: state.player.globe,
+        blindCount: state.player.blindCount,
+        confuse: state.player.confuse,
+        halfDam: state.player.halfDam,
+      };
     }
+
+    log.push(logEntry);
 
     // Check death
     if (state.player.hp <= 0) {
@@ -388,16 +437,37 @@ function processMonsterAttacks(state: GameState, rng: RNG, events: string[]): vo
 /**
  * Create a snapshot of the current map
  */
+/**
+ * Reveal cells around the player (torch radius).
+ * Classic Larn reveals everything within a rectangular area around the player,
+ * plus does simple line-of-sight (walls block vision).
+ * We use a simple radius approach: reveal all cells within 3 tiles.
+ */
+function revealAroundPlayer(level: Level, px: number, py: number): void {
+  const RADIUS = 3;
+  for (let dy = -RADIUS; dy <= RADIUS; dy++) {
+    for (let dx = -RADIUS; dx <= RADIUS; dx++) {
+      const x = px + dx;
+      const y = py + dy;
+      if (x >= 0 && x < MAXX && y >= 0 && y < MAXY) {
+        level.cells[x][y].known = true;
+      }
+    }
+  }
+}
+
 function copyMapSnapshot(level: Level): any[][] {
   const snapshot: any[][] = [];
   for (let x = 0; x < 67; x++) {
     const row: any[] = [];
     for (let y = 0; y < 17; y++) {
+      const cell = level.cells[x][y];
       row.push({
-        object: level.cells[x][y].object,
-        monster: level.cells[x][y].monster ? level.cells[x][y].monster!.def.name : null,
-        item: level.cells[x][y].item ? level.cells[x][y].item!.type : null,
-        known: level.cells[x][y].known,
+        object: cell.object,
+        objectArg: cell.objectArg,
+        monster: cell.monster ? { def: { name: cell.monster.def.name, type: cell.monster.def.type } } : null,
+        item: cell.item ? { type: cell.item.type } : null,
+        known: cell.known,
       });
     }
     snapshot.push(row);

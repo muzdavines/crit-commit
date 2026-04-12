@@ -28,11 +28,17 @@ export function interactWithObject(state: GameState, rng: RNG): string[] {
     case ObjectType.OFOUNTAIN:
       return handleFountain(state.player, rng);
 
-    case ObjectType.OCOOKIE:
-      return handleCookie(state.player, rng);
+    case ObjectType.OCOOKIE: {
+      const cookieEvents = handleCookie(state.player, rng);
+      cell.object = ObjectType.OFLOOR; // consumed
+      return cookieEvents;
+    }
 
-    case ObjectType.OBOOK:
-      return handleBook(state.player, rng);
+    case ObjectType.OBOOK: {
+      const bookEvents = handleBook(state.player, rng);
+      cell.object = ObjectType.OFLOOR; // consumed
+      return bookEvents;
+    }
 
     case ObjectType.OCLOSEDDOOR:
       return handleDoor(cell, rng);

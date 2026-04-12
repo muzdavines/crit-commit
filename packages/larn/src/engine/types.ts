@@ -544,7 +544,8 @@ export interface TurnLogEntry {
   currentFloor: number;
   action: string; // human-readable action description
   events: string[]; // combat results, pickups, etc.
-  mapSnapshot?: Cell[][]; // optional full map state
+  mapSnapshot?: any[][]; // optional full map state (uses any for lightweight snapshots)
+  playerState?: Record<string, any>; // optional full player stats for HUD rendering
 }
 
 // ============================================================================

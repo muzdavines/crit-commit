@@ -17,6 +17,7 @@ let eventLog: EventLog | null = null;
 let currentGameState: any = null;
 let currentSeed = Math.floor(Math.random() * 1000000);
 let currentSpeed = 500; // ms per turn
+let lastMapSnapshot: any[][] | null = null; // cache last known map snapshot
 
 // Initialize UI when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
@@ -83,10 +84,11 @@ function startNewRun(): void {
 
   // Generate new seed
   currentSeed = Math.floor(Math.random() * 1000000);
+  lastMapSnapshot = null;
 
   // Run the game simulation
   console.log(`Starting run with seed ${currentSeed}...`);
-  const runResult = runGame(currentSeed);
+  const runResult = runGame(currentSeed, { storeSnapshots: true });
 
   // Create playback controller
   playbackController = new PlaybackController(runResult);
@@ -111,53 +113,63 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
   if (!terminalRenderer || !eventLog) return;
 
   // Add events to log
-  eventLog.addEvents(entry.events);
+  if (entry.events && entry.events.length > 0) {
+    eventLog.addEvents(entry.events);
+  }
+  if (entry.action && entry.action !== 'wait') {
+    eventLog.addEvents([entry.action]);
+  }
 
-  // Create a mock game state from the log entry for rendering
-  const mockLevel: any = {
-    cells: createMockCells(entry),
+  // Use the actual map snapshot from the turn log (may be absent on non-snapshot turns)
+  if (entry.mapSnapshot) {
+    lastMapSnapshot = entry.mapSnapshot;
+  }
+  const level: any = {
+    cells: lastMapSnapshot || createMockCells(entry),
     levelNumber: entry.currentFloor,
     visited: true,
   };
 
-  const mockGameState: any = {
+  // Build player state from turn log's stored state
+  const ps = entry.playerState || {};
+  const gameState: any = {
     player: {
       x: entry.playerPos.x,
       y: entry.playerPos.y,
       currentLevel: entry.currentFloor,
       hp: entry.playerHP,
-      hpMax: 60,
+      hpMax: ps.hpMax || 60,
       spells: entry.playerMana,
-      spellsMax: 20,
-      experience: 0,
+      spellsMax: ps.spellsMax || 20,
+      experience: ps.experience || 0,
       level: entry.playerLevel,
-      gold: 0,
-      armorClass: 10,
-      weaponClass: 20,
-      weapon: null,
-      armor: null,
-      shield: null,
-      strength: 12,
-      intelligence: 10,
-      wisdom: 11,
-      constitution: 13,
-      dexterity: 14,
-      charisma: 9,
-      protectionTime: 0,
-      dexCount: 0,
-      strCount: 0,
-      blindCount: 0,
-      confuse: 0,
-      invisibility: 0,
-      hasteself: 0,
+      gold: ps.gold || 0,
+      armorClass: ps.armorClass || 10,
+      weaponClass: ps.weaponClass || 20,
+      weapon: ps.weapon || null,
+      armor: ps.armor || null,
+      shield: ps.shield || null,
+      strength: ps.strength || 12,
+      intelligence: ps.intelligence || 12,
+      wisdom: ps.wisdom || 12,
+      constitution: ps.constitution || 12,
+      dexterity: ps.dexterity || 12,
+      charisma: ps.charisma || 12,
+      protectionTime: ps.protectionTime || 0,
+      dexCount: ps.dexCount || 0,
+      strCount: ps.strCount || 0,
+      blindCount: ps.blindCount || 0,
+      confuse: ps.confuse || 0,
+      invisibility: ps.invisibility || 0,
+      hasteself: ps.hasteself || 0,
       scaremonst: 0,
       holdmonst: 0,
-      fireResistance: 0,
+      fireResistance: ps.fireResistance || 0,
       cancellation: 0,
-      giantStr: 0,
-      heroism: 0,
-      globe: 0,
-      halfDam: 0,
+      giantStr: ps.giantStr || 0,
+      heroism: ps.heroism || 0,
+      globe: ps.globe || 0,
+      halfDam: ps.halfDam || 0,
       itching: 0,
       clumsiness: 0,
       timeStop: 0,
@@ -165,11 +177,11 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
     },
   };
 
-  // Render map
-  const mapLines = renderLevel(mockLevel, entry.playerPos.x, entry.playerPos.y, true);
+  // Render map from actual snapshot
+  const mapLines = renderLevel(level, entry.playerPos.x, entry.playerPos.y, true);
 
-  // Render HUD
-  const hudLines = renderHUD(mockGameState);
+  // Render HUD with real stats
+  const hudLines = renderHUD(gameState);
 
   // Render log (last 8 lines)
   const logLines = eventLog.render(8);
@@ -177,7 +189,7 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
   // Update turn counter
   const info = document.getElementById('run-info');
   if (info) {
-    info.textContent = `Turn ${turnIndex + 1} / ${runResult.log.length}`;
+    info.textContent = `Turn ${turnIndex + 1} / ${runResult.log.length} | Floor ${entry.currentFloor} | HP ${entry.playerHP}`;
   }
 
   // Render frame
