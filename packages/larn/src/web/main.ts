@@ -146,10 +146,9 @@ function addSidebarEvent(text: string, turnNum: number): void {
   const div = document.createElement('div');
   div.className = `event ${cssClass}`;
   div.innerHTML = `<span class="event-turn">T${turnNum}</span> ${displayText}`;
-  logEl.appendChild(div);
 
-  // Auto-scroll to bottom
-  logEl.scrollTop = logEl.scrollHeight;
+  // Newest at top
+  logEl.insertBefore(div, logEl.firstChild);
 }
 
 function renderTurn(entry: any, turnIndex: number, runResult: any): void {

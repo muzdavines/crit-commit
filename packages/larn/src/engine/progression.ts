@@ -3,7 +3,8 @@
  * Ported from data.c: skill[] array with XP thresholds and level progression
  */
 
-import { PlayerState } from './types.js';
+import { PlayerState, ObjectType } from './types.js';
+import { ARMOR } from '../data/items.js';
 
 /**
  * XP required for each level
@@ -158,42 +159,72 @@ export function getXPProgress(player: PlayerState): { current: number; required:
  * Weapon class: affected by weapon, rings, strength
  */
 export function recalcStats(player: PlayerState): void {
-  // Base armor class (20 = worst, negative = best)
-  let ac = 20;
+  // Armor class: 0 = unarmored, higher = more protection
+  // Combat uses: damage = max(0, rawDamage - AC), so AC directly absorbs damage
+  let ac = 0;
 
-  // Subtract armor bonus
+  // Add armor bonus (base AC from armor type + enchantment)
   if (player.armor) {
-    ac -= player.armor.enchantment;
-    // Add base armor AC from equipment (would need armor defs)
-    // For now, we assume AC is affected only by enchantment
+    ac += getBaseArmorAC(player.armor.type) + player.armor.enchantment;
   }
 
-  // Subtract shield bonus if equipped
+  // Add shield bonus if equipped
   if (player.shield) {
-    ac -= 2; // Rough shield bonus
-    ac -= player.shield.enchantment;
+    ac += 2 + (player.shield.enchantment || 0);
   }
 
   // Apply protection spell
   if (player.protectionTime > 0) {
-    ac -= 2; // Protection provides +2 AC
+    ac += 2;
   }
 
-  // Clamp AC
-  player.armorClass = Math.max(-127, ac);
+  // Dexterity bonus: every 2 points of DEX above 14 gives +1 AC
+  if (player.dexterity > 14) {
+    ac += Math.floor((player.dexterity - 14) / 2);
+  }
+
+  player.armorClass = ac;
 
   // Weapon class: based on weapon and strength
   let wc = 0;
 
   if (player.weapon) {
-    wc = player.weapon.enchantment * 2; // Enchantment matters
-    // Add base weapon class from weapon defs (would need weapon defs)
+    wc = getBaseWeaponWC(player.weapon.type) + player.weapon.enchantment;
   }
 
   // Add strength bonus
   wc += Math.floor(player.strength / 2) - 5;
 
-  player.weaponClass = wc;
+  player.weaponClass = Math.max(0, wc);
+}
+
+/**
+ * Get the base AC value for an armor type from the data tables.
+ */
+function getBaseArmorAC(armorType: ObjectType): number {
+  const def = ARMOR.find(a => a.objectId === armorType);
+  return def ? def.armorBonus : 0;
+}
+
+/**
+ * Get the base weapon class for a weapon type from the data tables.
+ */
+function getBaseWeaponWC(weaponType: ObjectType): number {
+  const WEAPON_WC: Record<number, number> = {
+    [ObjectType.ODAGGER]: 3,
+    [ObjectType.OSPEAR]: 5,
+    [ObjectType.OBATTLEAXE]: 8,
+    [ObjectType.OLONGSWORD]: 11,
+    [ObjectType.O2SWORD]: 14,
+    [ObjectType.OSWORD]: 18,       // sunsword
+    [ObjectType.OHSWORD]: 10,      // great sword
+    [ObjectType.OSWORDofSLASHING]: 15,
+    [ObjectType.OHAMMER]: 20,      // Bessman's flailing hammer
+    [ObjectType.OLANCE]: 25,       // lance of death
+    [ObjectType.OVORPAL]: 22,
+    [ObjectType.OSLAYER]: 30,
+  };
+  return WEAPON_WC[weaponType] || 0;
 }
 
 /**

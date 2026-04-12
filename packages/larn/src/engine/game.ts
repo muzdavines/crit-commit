@@ -223,7 +223,7 @@ function createInitialPlayer(): PlayerState {
     level: 1,
     gold: 100,
 
-    armorClass: 20,
+    armorClass: 0, // Larn AC: lower = less protected, armor adds AC
     weaponClass: 0,
 
     weapon: null,

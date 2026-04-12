@@ -97,13 +97,22 @@ export function agentDecideAction(state: GameState): AgentAction {
     }
   }
 
-  // Try to reach stairs if we should descend
+  // Try to reach stairs and descend
   const stairsDown = findStairsDown(level);
-  if (stairsDown && shouldDescend(state)) {
-    const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
-    if (path.length > 1) {
-      const next = path[1];
-      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+  if (stairsDown) {
+    // If standing on the stairs, descend
+    if (state.player.x === stairsDown.x && state.player.y === stairsDown.y) {
+      if (shouldDescend(state)) {
+        return { type: 'descend' };
+      }
+      // On stairs but not ready to descend — move off so we don't oscillate
+    } else if (shouldDescend(state)) {
+      // Walk toward stairs
+      const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
+      if (path.length > 1) {
+        const next = path[1];
+        return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      }
     }
   }
 
@@ -118,8 +127,11 @@ export function agentDecideAction(state: GameState): AgentAction {
     }
   }
 
-  // If no frontier exists but stairs do, head for stairs regardless
+  // If no frontier exists but stairs do, descend or head for stairs
   if (stairsDown) {
+    if (state.player.x === stairsDown.x && state.player.y === stairsDown.y) {
+      return { type: 'descend' }; // Nothing left to explore, go down
+    }
     const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
     if (path.length > 1) {
       const next = path[1];
