@@ -27,9 +27,9 @@ export function moveMonsters(gameState: GameState, rng: RNG): void {
   const proximityMap = buildProximityMap(level, playerPos.x, playerPos.y);
 
   // Iterate all cells on the level
-  for (let y = 0; y < MAXY; y++) {
-    for (let x = 0; x < MAXX; x++) {
-      const monster = level.cells[y][x]?.monster;
+  for (let x = 0; x < MAXX; x++) {
+    for (let y = 0; y < MAXY; y++) {
+      const monster = level.cells[x][y]?.monster;
       if (!monster) continue;
 
       // Check hold/scared status
@@ -87,12 +87,12 @@ export function moveMonsters(gameState: GameState, rng: RNG): void {
  * Each cell contains the distance to the player, or 127 for walls/obstacles
  */
 export function buildProximityMap(level: Level, playerX: number, playerY: number): number[][] {
-  const map: number[][] = Array.from({ length: MAXY }, () =>
-    Array(MAXX).fill(127)
+  const map: number[][] = Array.from({ length: MAXX }, () =>
+    Array(MAXY).fill(127)
   );
 
   const queue: Position[] = [{ x: playerX, y: playerY }];
-  map[playerY][playerX] = 0;
+  map[playerX][playerY] = 0;
 
   let qIdx = 0;
   while (qIdx < queue.length) {
@@ -111,9 +111,9 @@ export function buildProximityMap(level: Level, playerX: number, playerY: number
       if (nx < 0 || nx >= MAXX || ny < 0 || ny >= MAXY) continue;
 
       // Already visited
-      if (map[ny][nx] !== 127) continue;
+      if (map[nx][ny] !== 127) continue;
 
-      const cell = level.cells[ny][nx];
+      const cell = level.cells[nx][ny];
 
       // Check for walls and impassable obstacles
       if (
@@ -128,7 +128,7 @@ export function buildProximityMap(level: Level, playerX: number, playerY: number
       }
 
       // Passable
-      map[ny][nx] = map[y][x] + 1;
+      map[nx][ny] = map[x][y] + 1;
       queue.push({ x: nx, y: ny });
     }
   }
@@ -159,10 +159,10 @@ function moveMonsterTowardPlayer(
   for (const pos of candidates) {
     if (pos.x < 0 || pos.x >= MAXX || pos.y < 0 || pos.y >= MAXY) continue;
 
-    const dist = proximityMap[pos.y][pos.x];
+    const dist = proximityMap[pos.x][pos.y];
     if (dist >= 127) continue; // Impassable
 
-    const cell = level.cells[pos.y][pos.x];
+    const cell = level.cells[pos.x][pos.y];
 
     // Can't move onto another monster
     if (cell.monster) continue;
@@ -177,10 +177,10 @@ function moveMonsterTowardPlayer(
   const bestMove = neighbors[0];
 
   // Move the monster
-  level.cells[monster.y][monster.x].monster = null;
+  level.cells[monster.x][monster.y].monster = null;
   monster.x = bestMove.pos.x;
   monster.y = bestMove.pos.y;
-  level.cells[monster.y][monster.x].monster = monster;
+  level.cells[monster.x][monster.y].monster = monster;
 }
 
 /**
@@ -198,7 +198,7 @@ function moveMonsterRandomly(monster: MonsterInstance, level: Level, rng: RNG): 
   const validMoves = candidates.filter(pos => {
     if (pos.x < 0 || pos.x >= MAXX || pos.y < 0 || pos.y >= MAXY) return false;
 
-    const cell = level.cells[pos.y][pos.x];
+    const cell = level.cells[pos.x][pos.y];
 
     // Can't move onto a wall or another monster
     if (cell.object === 21 || cell.monster) return false;
@@ -212,10 +212,10 @@ function moveMonsterRandomly(monster: MonsterInstance, level: Level, rng: RNG): 
   const move = validMoves[rng.rnd0(validMoves.length)];
 
   // Move the monster
-  level.cells[monster.y][monster.x].monster = null;
+  level.cells[monster.x][monster.y].monster = null;
   monster.x = move.x;
   monster.y = move.y;
-  level.cells[monster.y][monster.x].monster = monster;
+  level.cells[monster.x][monster.y].monster = monster;
 }
 
 /**
@@ -239,7 +239,7 @@ function moveMonsterAwayFromPlayer(
     .filter(pos => {
       if (pos.x < 0 || pos.x >= MAXX || pos.y < 0 || pos.y >= MAXY) return false;
 
-      const cell = level.cells[pos.y][pos.x];
+      const cell = level.cells[pos.x][pos.y];
       if (cell.object === 21 || cell.monster) return false;
 
       return true;
@@ -258,10 +258,10 @@ function moveMonsterAwayFromPlayer(
   // Pick the farthest away move (or random if tied)
   const move = validMoves[0];
 
-  level.cells[monster.y][monster.x].monster = null;
+  level.cells[monster.x][monster.y].monster = null;
   monster.x = move.pos.x;
   monster.y = move.pos.y;
-  level.cells[monster.y][monster.x].monster = monster;
+  level.cells[monster.x][monster.y].monster = monster;
 }
 
 /**
