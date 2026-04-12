@@ -1,0 +1,283 @@
+/**
+ * Main entry point for the web UI
+ * Wires together the game engine, playback controller, renderers, and terminal
+ */
+
+import { runGame } from '../engine/game.js';
+import { renderLevel } from '../renderer/ascii.js';
+import { renderHUD } from '../renderer/hud.js';
+import { EventLog } from '../renderer/log.js';
+import { PlaybackController } from '../runner/playback.js';
+import { TerminalRenderer } from './terminal.js';
+
+// Global state
+let playbackController: PlaybackController | null = null;
+let terminalRenderer: TerminalRenderer | null = null;
+let eventLog: EventLog | null = null;
+let currentGameState: any = null;
+let currentSeed = Math.floor(Math.random() * 1000000);
+let currentSpeed = 500; // ms per turn
+
+// Initialize UI when DOM is ready
+document.addEventListener('DOMContentLoaded', () => {
+  initializeUI();
+});
+
+function initializeUI(): void {
+  // Get container
+  const container = document.getElementById('terminal');
+  if (!container) {
+    console.error('Terminal container not found');
+    return;
+  }
+
+  // Create renderer
+  terminalRenderer = new TerminalRenderer(container);
+  eventLog = new EventLog();
+
+  // Wire up buttons
+  setupButtons();
+
+  // Initial render
+  renderWelcome();
+}
+
+function setupButtons(): void {
+  const btnStart = document.getElementById('btn-start') as HTMLButtonElement | null;
+  const btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
+  const btnStep = document.getElementById('btn-step') as HTMLButtonElement | null;
+  const btnSpeed1 = document.getElementById('btn-speed-1') as HTMLButtonElement | null;
+  const btnSpeed2 = document.getElementById('btn-speed-2') as HTMLButtonElement | null;
+  const btnSpeed4 = document.getElementById('btn-speed-4') as HTMLButtonElement | null;
+  const btnSpeed10 = document.getElementById('btn-speed-10') as HTMLButtonElement | null;
+
+  btnStart?.addEventListener('click', () => startNewRun());
+  btnPause?.addEventListener('click', () => pausePlayback());
+  btnStep?.addEventListener('click', () => stepForward());
+  if (btnSpeed1 && btnSpeed2 && btnSpeed4 && btnSpeed10) {
+    btnSpeed1.addEventListener('click', () => setSpeed(500, btnSpeed1, [btnSpeed2, btnSpeed4, btnSpeed10]));
+    btnSpeed2.addEventListener('click', () => setSpeed(250, btnSpeed2, [btnSpeed1, btnSpeed4, btnSpeed10]));
+    btnSpeed4.addEventListener('click', () => setSpeed(125, btnSpeed4, [btnSpeed1, btnSpeed2, btnSpeed10]));
+    btnSpeed10.addEventListener('click', () => setSpeed(50, btnSpeed10, [btnSpeed1, btnSpeed2, btnSpeed4]));
+  }
+}
+
+function renderWelcome(): void {
+  if (!terminalRenderer) return;
+
+  const welcome = [
+    '',
+    '     ⚔ CAVERNS OF LARN - AUTO-SIM ⚔',
+    '',
+    '   A roguelike dungeon crawler, auto-simulated.',
+    '',
+    '   Click "Start Run" to begin a new adventure.',
+    '',
+  ];
+
+  terminalRenderer.renderFrame(welcome, [], []);
+}
+
+function startNewRun(): void {
+  if (!terminalRenderer || !eventLog) return;
+
+  // Generate new seed
+  currentSeed = Math.floor(Math.random() * 1000000);
+
+  // Run the game simulation
+  console.log(`Starting run with seed ${currentSeed}...`);
+  const runResult = runGame(currentSeed);
+
+  // Create playback controller
+  playbackController = new PlaybackController(runResult);
+
+  // Hook up callbacks
+  playbackController.onTurn((entry, turnIndex) => {
+    renderTurn(entry, turnIndex, runResult);
+  });
+
+  playbackController.onFinish(() => {
+    renderFinish(runResult);
+  });
+
+  // Start playback
+  playbackController.play(currentSpeed);
+
+  // Update button state
+  updateButtonState(true);
+}
+
+function renderTurn(entry: any, turnIndex: number, runResult: any): void {
+  if (!terminalRenderer || !eventLog) return;
+
+  // Add events to log
+  eventLog.addEvents(entry.events);
+
+  // Create a mock game state from the log entry for rendering
+  const mockLevel: any = {
+    cells: createMockCells(entry),
+    levelNumber: entry.currentFloor,
+    visited: true,
+  };
+
+  const mockGameState: any = {
+    player: {
+      x: entry.playerPos.x,
+      y: entry.playerPos.y,
+      currentLevel: entry.currentFloor,
+      hp: entry.playerHP,
+      hpMax: 60,
+      spells: entry.playerMana,
+      spellsMax: 20,
+      experience: 0,
+      level: entry.playerLevel,
+      gold: 0,
+      armorClass: 10,
+      weaponClass: 20,
+      weapon: null,
+      armor: null,
+      shield: null,
+      strength: 12,
+      intelligence: 10,
+      wisdom: 11,
+      constitution: 13,
+      dexterity: 14,
+      charisma: 9,
+      protectionTime: 0,
+      dexCount: 0,
+      strCount: 0,
+      blindCount: 0,
+      confuse: 0,
+      invisibility: 0,
+      hasteself: 0,
+      scaremonst: 0,
+      holdmonst: 0,
+      fireResistance: 0,
+      cancellation: 0,
+      giantStr: 0,
+      heroism: 0,
+      globe: 0,
+      halfDam: 0,
+      itching: 0,
+      clumsiness: 0,
+      timeStop: 0,
+      seeinvisible: 0,
+    },
+  };
+
+  // Render map
+  const mapLines = renderLevel(mockLevel, entry.playerPos.x, entry.playerPos.y, true);
+
+  // Render HUD
+  const hudLines = renderHUD(mockGameState);
+
+  // Render log (last 8 lines)
+  const logLines = eventLog.render(8);
+
+  // Update turn counter
+  const info = document.getElementById('run-info');
+  if (info) {
+    info.textContent = `Turn ${turnIndex + 1} / ${runResult.log.length}`;
+  }
+
+  // Render frame
+  terminalRenderer.renderFrame(mapLines, hudLines, logLines);
+}
+
+function renderFinish(runResult: any): void {
+  if (!terminalRenderer) return;
+
+  const summary = [
+    '',
+    '═══════════════════════════════════════════════════════════════════',
+    '                        ⚰ YOU HAVE DIED ⚰',
+    '═══════════════════════════════════════════════════════════════════',
+    '',
+    `Cause: ${runResult.causeOfDeath}`,
+    `Floors Reached: ${runResult.floorsReached}`,
+    `Turns Elapsed: ${runResult.turnsElapsed}`,
+    `Monsters Killed: ${runResult.monstersKilled}`,
+    '',
+    'Click "Start Run" to begin a new adventure.',
+    '',
+  ];
+
+  terminalRenderer.renderFrame(summary, [], []);
+
+  // Update button state
+  updateButtonState(false);
+}
+
+function pausePlayback(): void {
+  if (playbackController) {
+    if (playbackController.isPlaying()) {
+      playbackController.pause();
+      updateButtonState(false);
+    } else {
+      playbackController.play(currentSpeed);
+      updateButtonState(true);
+    }
+  }
+}
+
+function stepForward(): void {
+  if (playbackController) {
+    const wasPlaying = playbackController.isPlaying();
+    if (wasPlaying) {
+      playbackController.pause();
+    }
+    playbackController.step();
+    if (!wasPlaying) {
+      // Don't resume if we paused it
+    }
+  }
+}
+
+function setSpeed(ms: number, activeBtn: HTMLButtonElement, otherBtns: HTMLButtonElement[]): void {
+  currentSpeed = ms;
+  if (playbackController) {
+    playbackController.setSpeed(ms);
+  }
+
+  // Update button styling
+  activeBtn.classList.add('active');
+  otherBtns.forEach((btn) => btn.classList.remove('active'));
+
+  // Update speed display
+  const speedDisplay = document.getElementById('speed-display');
+  if (speedDisplay) {
+    const multiplier = Math.round(500 / ms);
+    speedDisplay.textContent = `Speed: ${multiplier}x`;
+  }
+}
+
+function updateButtonState(isPlaying: boolean): void {
+  const btnStart = document.getElementById('btn-start') as HTMLButtonElement | null;
+  const btnPause = document.getElementById('btn-pause') as HTMLButtonElement | null;
+
+  if (btnStart) {
+    btnStart.disabled = isPlaying;
+    btnStart.style.opacity = isPlaying ? '0.5' : '1';
+  }
+  if (btnPause) {
+    btnPause.textContent = isPlaying ? 'Pause' : 'Resume';
+  }
+}
+
+function createMockCells(entry: any): any[][] {
+  // Create a 2D array of mock cells
+  const cells: any[][] = [];
+  for (let x = 0; x < 67; x++) {
+    cells[x] = [];
+    for (let y = 0; y < 17; y++) {
+      cells[x][y] = {
+        object: 0, // floor
+        objectArg: 0,
+        monster: null,
+        item: null,
+        known: true,
+      };
+    }
+  }
+  return cells;
+}
