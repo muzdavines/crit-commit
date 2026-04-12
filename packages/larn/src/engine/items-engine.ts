@@ -6,6 +6,7 @@
 import { RNG } from './rng.js';
 import { PlayerState, ItemInstance, ObjectType, EquipSlot, Level, MAXX, MAXY } from './types.js';
 import { applyStatusEffect } from './status.js';
+import { POTIONS, SCROLLS } from '../data/items.js';
 
 /**
  * Pick up the item at the player's current position
@@ -29,7 +30,7 @@ export function pickupItem(state: { player: PlayerState; levels: (Level | null)[
     const amount = item.enchantment || 1;
     state.player.gold += amount;
     cell.item = null;
-    events.push(`You pick up ${amount} gold`);
+    events.push(`[LOOT] ${amount} gold`);
     return events;
   }
 
@@ -39,7 +40,7 @@ export function pickupItem(state: { player: PlayerState; levels: (Level | null)[
     const value = item.enchantment || 10;
     state.player.gold += value;
     cell.item = null;
-    events.push(`You pick up a ${getItemName(item.type)} worth ${value} gold`);
+    events.push(`[LOOT] ${getItemName(item.type)} (${value} gold)`);
     return events;
   }
 
@@ -53,14 +54,17 @@ export function pickupItem(state: { player: PlayerState; levels: (Level | null)[
   }
 
   if (slotFound === -1) {
-    events.push(`Your inventory is full. You cannot pick up the ${getItemName(item.type)}`);
+    events.push(`Inventory full! Cannot pick up ${getItemName(item.type, item.enchantment)}`);
     return events;
   }
 
   // Add to inventory
   state.player.inventory[slotFound] = item;
   cell.item = null;
-  events.push(`You pick up ${getItemName(item.type)}${item.enchantment ? ` +${item.enchantment}` : ''}`);
+  const name = getItemName(item.type, item.enchantment);
+  // Show enchantment bonus for weapons/armor/rings (not potions/scrolls which use it as subtype)
+  const showBonus = item.enchantment && item.type !== ObjectType.OPOTION && item.type !== ObjectType.OSCROLL;
+  events.push(`[LOOT] ${name}${showBonus ? ` +${item.enchantment}` : ''}`);
 
   return events;
 }
@@ -98,7 +102,7 @@ export function equipItem(player: PlayerState, slot: number): string[] {
   } else if (type === ObjectType.OAMULET) {
     equipSlot = EquipSlot.AMULET;
   } else {
-    events.push(`You cannot equip the ${getItemName(type)}`);
+    events.push(`You cannot equip the ${getItemName(type, item.enchantment)}`);
     return events;
   }
 
@@ -132,7 +136,7 @@ export function equipItem(player: PlayerState, slot: number): string[] {
     }
   }
 
-  events.push(`You equip the ${getItemName(item.type)}`);
+  events.push(`[EQUIP] ${getItemName(item.type, item.enchantment)}${item.enchantment ? ` +${item.enchantment}` : ''}`);
   return events;
 }
 
@@ -160,7 +164,7 @@ export function unequipItem(player: PlayerState, equipSlot: EquipSlot): string[]
   const emptySlot = player.inventory.findIndex(i => !i);
   if (emptySlot !== -1 && item) {
     player.inventory[emptySlot] = item;
-    events.push(`You unequip the ${getItemName(item.type)}`);
+    events.push(`You unequip ${getItemName(item.type, item.enchantment)}`);
   }
 
   return events;
@@ -474,25 +478,91 @@ function isRing(type: ObjectType): boolean {
   );
 }
 
-function getItemName(type: ObjectType): string {
+/**
+ * Get a human-readable name for an item.
+ * For potions/scrolls, the enchantment field is the subtype index.
+ */
+export function getItemName(type: ObjectType, enchantment?: number): string {
+  // Potions — look up by subtype index
+  if (type === ObjectType.OPOTION) {
+    const potion = POTIONS.find(p => p.index === enchantment);
+    return potion ? `potion of ${potion.name}` : 'potion';
+  }
+
+  // Scrolls — look up by subtype index
+  if (type === ObjectType.OSCROLL) {
+    const scroll = SCROLLS.find(s => s.index === enchantment);
+    return scroll ? `scroll of ${scroll.name}` : 'scroll';
+  }
+
   switch (type) {
-    case ObjectType.ODAGGER:
-      return 'dagger';
-    case ObjectType.OSPEAR:
-      return 'spear';
-    case ObjectType.OLEATHER:
-      return 'leather armor';
-    case ObjectType.OPLATE:
-      return 'plate armor';
-    case ObjectType.OSHIELD:
-      return 'shield';
-    case ObjectType.OPOTION:
-      return 'potion';
-    case ObjectType.OSCROLL:
-      return 'scroll';
-    case ObjectType.ORING:
-      return 'ring';
-    default:
-      return 'item';
+    // Weapons
+    case ObjectType.ODAGGER: return 'dagger';
+    case ObjectType.OSPEAR: return 'spear';
+    case ObjectType.OBATTLEAXE: return 'battle axe';
+    case ObjectType.OLONGSWORD: return 'longsword';
+    case ObjectType.O2SWORD: return 'two-handed sword';
+    case ObjectType.OSWORD: return 'sunsword';
+    case ObjectType.OSWORDofSLASHING: return 'sword of slashing';
+    case ObjectType.OHAMMER: return "Bessman's flailing hammer";
+    case ObjectType.OLANCE: return 'lance of death';
+    case ObjectType.OHSWORD: return 'great sword';
+    case ObjectType.OVORPAL: return 'Vorpal Blade';
+    case ObjectType.OSLAYER: return 'Slayer';
+
+    // Armor
+    case ObjectType.OLEATHER: return 'leather armor';
+    case ObjectType.OSTUDLEATHER: return 'studded leather';
+    case ObjectType.ORING: return 'ring mail';
+    case ObjectType.OCHAIN: return 'chain mail';
+    case ObjectType.OSPLINT: return 'splint mail';
+    case ObjectType.OPLATE: return 'plate mail';
+    case ObjectType.OPLATEARMOR: return 'plate armor';
+    case ObjectType.OSSPLATE: return 'stainless plate armor';
+    case ObjectType.OSHIELD: return 'shield';
+    case ObjectType.OELVENCHAIN: return 'elven chain';
+
+    // Rings
+    case ObjectType.OPROTRING: return 'ring of protection';
+    case ObjectType.OSTRRING: return 'ring of strength';
+    case ObjectType.ODEXRING: return 'ring of dexterity';
+    case ObjectType.OCLEVERRING: return 'ring of cleverness';
+    case ObjectType.OENERGYRING: return 'ring of energy';
+    case ObjectType.ODAMRING: return 'ring of damage';
+    case ObjectType.OREGENRING: return 'ring of regeneration';
+    case ObjectType.ORINGOFEXTRA: return 'ring of extra regeneration';
+
+    // Gems
+    case ObjectType.ODIAMOND: return 'diamond';
+    case ObjectType.ORUBY: return 'ruby';
+    case ObjectType.OEMERALD: return 'emerald';
+    case ObjectType.OSAPPHIRE: return 'sapphire';
+
+    // Gold
+    case ObjectType.OGOLDPILE:
+    case ObjectType.OMAXGOLD:
+    case ObjectType.OKGOLD:
+    case ObjectType.ODGOLD: return 'gold';
+
+    // Quest items & artifacts
+    case ObjectType.OLARNEYE: return 'Eye of Larn';
+    case ObjectType.OORBOFDRAGON: return 'Orb of Dragon Slaying';
+    case ObjectType.OSPIRITSCARAB: return 'Scarab of Negate Spirit';
+    case ObjectType.OCUBEofUNDEAD: return 'Cube of Undead Control';
+    case ObjectType.ONOTHEFT: return 'Device of Antitheft';
+    case ObjectType.OBRASSLAMP: return 'brass lamp';
+    case ObjectType.OHANDofFEAR: return 'Hand of Fear';
+    case ObjectType.OSPHTAILSMAN: return 'talisman of the sphere';
+    case ObjectType.OWWAND: return 'wand of wonder';
+    case ObjectType.OPSTAFF: return 'staff of power';
+
+    // Misc
+    case ObjectType.OAMULET: return 'amulet of invisibility';
+    case ObjectType.OBELT: return 'belt of striking';
+    case ObjectType.OCHEST: return 'chest';
+    case ObjectType.OBOOK: return 'book';
+    case ObjectType.OCOOKIE: return 'fortune cookie';
+
+    default: return 'item';
   }
 }

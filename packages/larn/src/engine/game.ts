@@ -301,15 +301,20 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
 
         if (action.target.hp <= 0) {
           // Monster dies
-          const xp = awardXP(state.player, action.target.def.experience, rng);
-          events.push(...xp);
+          const xpGain = action.target.def.experience;
+          const xpEvents = awardXP(state.player, xpGain, rng);
+          events.push(...xpEvents);
 
-          state.player.gold += action.target.def.gold;
+          const goldDrop = action.target.def.gold;
+          state.player.gold += goldDrop;
 
           const cell = level.cells[action.target.x][action.target.y];
           cell.monster = null;
 
-          return `attack ${action.target.def.name} (${result.damage} dmg, killed)`;
+          // Summary event for the sidebar
+          events.push(`[KILL] ${action.target.def.name} — ${xpGain} XP${goldDrop > 0 ? `, ${goldDrop} gold` : ''}`);
+
+          return `killed ${action.target.def.name}`;
         }
 
         return `attack ${action.target.def.name} (${result.damage} dmg)`;
@@ -359,7 +364,8 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
               if (newLevel.cells[x][y].object === ObjectType.OSTAIRSUP) {
                 state.player.x = x;
                 state.player.y = y;
-                return `descend to level ${state.player.currentLevel}`;
+                events.push(`[FLOOR] Descended to floor ${state.player.currentLevel}`);
+                return `descend to floor ${state.player.currentLevel}`;
               }
             }
           }
@@ -379,7 +385,8 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
               if (newLevel.cells[x][y].object === ObjectType.OSTAIRSDOWN) {
                 state.player.x = x;
                 state.player.y = y;
-                return `ascend to level ${state.player.currentLevel}`;
+                events.push(`[FLOOR] Ascended to floor ${state.player.currentLevel}`);
+                return `ascend to floor ${state.player.currentLevel}`;
               }
             }
           }

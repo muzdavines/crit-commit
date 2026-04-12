@@ -86,6 +86,10 @@ function startNewRun(): void {
   currentSeed = Math.floor(Math.random() * 1000000);
   lastMapSnapshot = null;
 
+  // Clear sidebar
+  const logEl = document.getElementById('event-log');
+  if (logEl) logEl.innerHTML = '';
+
   // Run the game simulation
   console.log(`Starting run with seed ${currentSeed}...`);
   const runResult = runGame(currentSeed, { storeSnapshots: true });
@@ -109,12 +113,55 @@ function startNewRun(): void {
   updateButtonState(true);
 }
 
+/**
+ * Add an important event to the sidebar adventure log.
+ * Events prefixed with [KILL], [LOOT], [EQUIP], [LEVEL], [FLOOR] get shown.
+ */
+function addSidebarEvent(text: string, turnNum: number): void {
+  const logEl = document.getElementById('event-log');
+  if (!logEl) return;
+
+  let cssClass = 'event-misc';
+  let displayText = text;
+
+  if (text.startsWith('[KILL]')) {
+    cssClass = 'event-kill';
+    displayText = '⚔ ' + text.slice(7);
+  } else if (text.startsWith('[LOOT]')) {
+    cssClass = 'event-loot';
+    displayText = '💰 ' + text.slice(7);
+  } else if (text.startsWith('[EQUIP]')) {
+    cssClass = 'event-equip';
+    displayText = '🛡 ' + text.slice(8);
+  } else if (text.startsWith('[LEVEL]')) {
+    cssClass = 'event-level';
+    displayText = '⬆ ' + text.slice(8);
+  } else if (text.startsWith('[FLOOR]')) {
+    cssClass = 'event-floor';
+    displayText = '🏚 ' + text.slice(8);
+  } else {
+    return; // Only show tagged events
+  }
+
+  const div = document.createElement('div');
+  div.className = `event ${cssClass}`;
+  div.innerHTML = `<span class="event-turn">T${turnNum}</span> ${displayText}`;
+  logEl.appendChild(div);
+
+  // Auto-scroll to bottom
+  logEl.scrollTop = logEl.scrollHeight;
+}
+
 function renderTurn(entry: any, turnIndex: number, runResult: any): void {
   if (!terminalRenderer || !eventLog) return;
 
   // Add events to log
   if (entry.events && entry.events.length > 0) {
     eventLog.addEvents(entry.events);
+    // Also filter important events to the sidebar
+    for (const evt of entry.events) {
+      addSidebarEvent(evt, entry.turn);
+    }
   }
   if (entry.action && entry.action !== 'wait') {
     eventLog.addEvents([entry.action]);

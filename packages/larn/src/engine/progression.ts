@@ -62,7 +62,7 @@ export function awardXP(player: PlayerState, xp: number, rng: { rnd(max: number)
     if (player.experience >= nextLevelXP) {
       player.level++;
       levelUp(player, rng);
-      events.push(`LEVEL UP! You are now level ${player.level}`);
+      events.push(`[LEVEL] Level up! Now level ${player.level}`);
     } else {
       break;
     }
