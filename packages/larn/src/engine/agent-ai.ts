@@ -87,7 +87,17 @@ export function agentDecideAction(state: GameState): AgentAction {
   }
 
   // TIER 6: NAVIGATION
-  // Always try to reach stairs if we should descend
+  // First, go grab nearby visible loot
+  const lootTarget = findNearestLoot(level, state.player.x, state.player.y);
+  if (lootTarget) {
+    const path = findPathTo(level, state.player.x, state.player.y, lootTarget.x, lootTarget.y);
+    if (path.length > 1) {
+      const next = path[1];
+      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+    }
+  }
+
+  // Try to reach stairs if we should descend
   const stairsDown = findStairsDown(level);
   if (stairsDown && shouldDescend(state)) {
     const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
@@ -210,6 +220,12 @@ function getNearbyMonsters(state: GameState, range: number): MonsterInstance[] {
 function evaluateItemUtility(item: { type: ObjectType; enchantment: number }, player: any): number {
   const type = item.type;
 
+  // Gold is always picked up
+  if (type === ObjectType.OGOLDPILE || type === ObjectType.OMAXGOLD ||
+      type === ObjectType.OKGOLD || type === ObjectType.ODGOLD) {
+    return 200;
+  }
+
   // Potions and scrolls always useful
   if (type === ObjectType.OPOTION || type === ObjectType.OSCROLL) {
     return 100;
@@ -217,7 +233,22 @@ function evaluateItemUtility(item: { type: ObjectType; enchantment: number }, pl
 
   // Gems are valuable
   if (type === ObjectType.ODIAMOND || type === ObjectType.ORUBY || type === ObjectType.OEMERALD || type === ObjectType.OSAPPHIRE) {
-    return 50;
+    return 150;
+  }
+
+  // Chests always worth opening
+  if (type === ObjectType.OCHEST) {
+    return 120;
+  }
+
+  // Quest items and artifacts are always worth picking up
+  if (type === ObjectType.OLARNEYE || type === ObjectType.OORBOFDRAGON ||
+      type === ObjectType.OSPIRITSCARAB || type === ObjectType.OCUBEofUNDEAD ||
+      type === ObjectType.ONOTHEFT || type === ObjectType.OBRASSLAMP ||
+      type === ObjectType.OHANDofFEAR || type === ObjectType.OSPHTAILSMAN ||
+      type === ObjectType.OWWAND || type === ObjectType.OPSTAFF ||
+      type === ObjectType.OAMULET || type === ObjectType.OBELT) {
+    return 180;
   }
 
   // Weapons: useful if better than current
@@ -432,6 +463,49 @@ function isFrontierCell(level: Level, x: number, y: number): boolean {
     }
   }
   return false;
+}
+
+/**
+ * BFS from the player to find the nearest reachable cell with loot on it.
+ * Only considers known (visible) cells with items.
+ */
+function findNearestLoot(level: Level, fromX: number, fromY: number): Position | null {
+  const visited = new Set<string>();
+  const queue: Position[] = [{ x: fromX, y: fromY }];
+  visited.add(`${fromX},${fromY}`);
+
+  let qIdx = 0;
+  while (qIdx < queue.length) {
+    const current = queue[qIdx++];
+
+    // Found loot? (don't return player's own cell — Tier 3 handles that)
+    if ((current.x !== fromX || current.y !== fromY) &&
+        level.cells[current.x][current.y].known &&
+        level.cells[current.x][current.y].item) {
+      return current;
+    }
+
+    const dirs = [
+      { x: current.x - 1, y: current.y },
+      { x: current.x + 1, y: current.y },
+      { x: current.x, y: current.y - 1 },
+      { x: current.x, y: current.y + 1 },
+    ];
+
+    for (const next of dirs) {
+      if (next.x < 0 || next.x >= MAXX || next.y < 0 || next.y >= MAXY) continue;
+      const key = `${next.x},${next.y}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+
+      const cell = level.cells[next.x][next.y];
+      if (cell.object !== ObjectType.OWALL && !cell.monster) {
+        queue.push(next);
+      }
+    }
+  }
+
+  return null;
 }
 
 /**

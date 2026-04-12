@@ -157,7 +157,8 @@ describe('Dungeon Generation', () => {
       let hasEye = false;
       for (let y = 0; y < MAXY; y++) {
         for (let x = 0; x < MAXX; x++) {
-          if (level.cells[x][y].object === ObjectType.OLARNEYE) {
+          const cell = level.cells[x][y];
+          if (cell.object === ObjectType.OLARNEYE || (cell.item && cell.item.type === ObjectType.OLARNEYE)) {
             hasEye = true;
             break;
           }
@@ -297,10 +298,12 @@ describe('Dungeon Generation', () => {
 
       for (let y = 0; y < MAXY; y++) {
         for (let x = 0; x < MAXX; x++) {
-          const obj = level.cells[x][y].object;
-          if (obj === ObjectType.OPOTION) hasPotions = true;
-          if (obj === ObjectType.OSCROLL) hasScrolls = true;
-          if (obj === ObjectType.OGOLDPILE) hasGold = true;
+          const cell = level.cells[x][y];
+          const obj = cell.object;
+          const item = cell.item;
+          if (obj === ObjectType.OPOTION || (item && item.type === ObjectType.OPOTION)) hasPotions = true;
+          if (obj === ObjectType.OSCROLL || (item && item.type === ObjectType.OSCROLL)) hasScrolls = true;
+          if (obj === ObjectType.OGOLDPILE || (item && item.type === ObjectType.OGOLDPILE)) hasGold = true;
         }
       }
 

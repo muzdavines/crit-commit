@@ -23,6 +23,26 @@ export function pickupItem(state: { player: PlayerState; levels: (Level | null)[
 
   const item = cell.item;
 
+  // Gold goes straight into the purse
+  if (item.type === ObjectType.OGOLDPILE || item.type === ObjectType.OMAXGOLD ||
+      item.type === ObjectType.OKGOLD || item.type === ObjectType.ODGOLD) {
+    const amount = item.enchantment || 1;
+    state.player.gold += amount;
+    cell.item = null;
+    events.push(`You pick up ${amount} gold`);
+    return events;
+  }
+
+  // Gems convert to gold value
+  if (item.type === ObjectType.ODIAMOND || item.type === ObjectType.ORUBY ||
+      item.type === ObjectType.OEMERALD || item.type === ObjectType.OSAPPHIRE) {
+    const value = item.enchantment || 10;
+    state.player.gold += value;
+    cell.item = null;
+    events.push(`You pick up a ${getItemName(item.type)} worth ${value} gold`);
+    return events;
+  }
+
   // Find empty inventory slot
   let slotFound = -1;
   for (let i = 0; i < state.player.inventory.length; i++) {
@@ -40,7 +60,7 @@ export function pickupItem(state: { player: PlayerState; levels: (Level | null)[
   // Add to inventory
   state.player.inventory[slotFound] = item;
   cell.item = null;
-  events.push(`You pick up the ${getItemName(item.type)}`);
+  events.push(`You pick up ${getItemName(item.type)}${item.enchantment ? ` +${item.enchantment}` : ''}`);
 
   return events;
 }

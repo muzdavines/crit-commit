@@ -635,6 +635,19 @@ export function generateLevel(levelNumber: number, rng: RNG): Level {
     }
   }
 
+  // Convert pickup-able objects into cell.item instances
+  // Items live on the item layer; the terrain underneath becomes floor
+  for (let x = 0; x < MAXX; x++) {
+    for (let y = 0; y < MAXY; y++) {
+      const cell = cells[x][y];
+      if (isPickupableObject(cell.object)) {
+        cell.item = { type: cell.object, enchantment: cell.objectArg };
+        cell.object = ObjectType.OFLOOR;
+        cell.objectArg = 0;
+      }
+    }
+  }
+
   // Set initial visibility for town
   if (levelNumber === 0) {
     for (let y = 0; y < MAXY; y++) {
@@ -650,6 +663,88 @@ export function generateLevel(levelNumber: number, rng: RNG): Level {
     visited: false,
     seed: rng.getState(),
   };
+}
+
+/**
+ * Check if an object type is a pickup-able item (weapons, armor, rings,
+ * potions, scrolls, gems, gold, artifacts, etc.)
+ * These get converted from cell.object to cell.item during generation.
+ */
+function isPickupableObject(obj: ObjectType): boolean {
+  switch (obj) {
+    // Weapons
+    case ObjectType.ODAGGER:
+    case ObjectType.OSPEAR:
+    case ObjectType.OBATTLEAXE:
+    case ObjectType.OLONGSWORD:
+    case ObjectType.O2SWORD:
+    case ObjectType.OSWORD:
+    case ObjectType.OSWORDofSLASHING:
+    case ObjectType.OHAMMER:
+    case ObjectType.OLANCE:
+    case ObjectType.OHSWORD:
+    case ObjectType.OVORPAL:
+    case ObjectType.OSLAYER:
+
+    // Armor
+    case ObjectType.OLEATHER:
+    case ObjectType.OSTUDLEATHER:
+    case ObjectType.ORING: // ring mail
+    case ObjectType.OCHAIN:
+    case ObjectType.OSPLINT:
+    case ObjectType.OPLATE:
+    case ObjectType.OPLATEARMOR:
+    case ObjectType.OSSPLATE:
+    case ObjectType.OSHIELD:
+    case ObjectType.OELVENCHAIN:
+
+    // Rings
+    case ObjectType.OPROTRING:
+    case ObjectType.OSTRRING:
+    case ObjectType.ODEXRING:
+    case ObjectType.OCLEVERRING:
+    case ObjectType.OENERGYRING:
+    case ObjectType.ODAMRING:
+    case ObjectType.OREGENRING:
+    case ObjectType.ORINGOFEXTRA:
+
+    // Consumables
+    case ObjectType.OPOTION:
+    case ObjectType.OSCROLL:
+
+    // Gold
+    case ObjectType.OGOLDPILE:
+    case ObjectType.OMAXGOLD:
+    case ObjectType.OKGOLD:
+    case ObjectType.ODGOLD:
+
+    // Gems
+    case ObjectType.ODIAMOND:
+    case ObjectType.ORUBY:
+    case ObjectType.OEMERALD:
+    case ObjectType.OSAPPHIRE:
+
+    // Quest items and artifacts
+    case ObjectType.OLARNEYE:
+    case ObjectType.OORBOFDRAGON:
+    case ObjectType.OSPIRITSCARAB:
+    case ObjectType.OCUBEofUNDEAD:
+    case ObjectType.ONOTHEFT:
+    case ObjectType.OBRASSLAMP:
+    case ObjectType.OHANDofFEAR:
+    case ObjectType.OSPHTAILSMAN:
+    case ObjectType.OWWAND:
+    case ObjectType.OPSTAFF:
+    case ObjectType.OAMULET:
+    case ObjectType.OBELT:
+
+    // Chests
+    case ObjectType.OCHEST:
+      return true;
+
+    default:
+      return false;
+  }
 }
 
 /**
