@@ -241,6 +241,7 @@ describe('Renderer: Playback Controller', () => {
       floorsReached: 3,
       turnsElapsed: 10,
       monstersKilled: 5,
+      goldCollected: 0,
       lootCollected: [],
       causeOfDeath: 'Slain by a dragon',
       log,

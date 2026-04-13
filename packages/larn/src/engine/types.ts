@@ -557,7 +557,100 @@ export interface RunResult {
   floorsReached: number;
   turnsElapsed: number;
   monstersKilled: number;
+  goldCollected: number;
   lootCollected: ItemInstance[];
   causeOfDeath: string;
   log: TurnLogEntry[];
+}
+
+// ============================================================================
+// TOWN STATE (persistent hub)
+// ============================================================================
+
+export enum AgentStatus {
+  IDLE = 'idle',
+  IN_DUNGEON = 'in_dungeon',
+  RECOVERING = 'recovering',
+  DEAD = 'dead',
+}
+
+export interface AgentRecord {
+  id: string;
+  name: string;
+  class: string;                 // Warrior, Mage, Scout, etc.
+  level: number;
+  experience: number;
+  totalGoldEarned: number;
+  monstersKilled: number;
+  runsCompleted: number;
+  deepestFloor: number;
+  status: AgentStatus;
+  equipment: {
+    weapon: ItemInstance | null;
+    armor: ItemInstance | null;
+    shield: ItemInstance | null;
+  };
+  inventory: (ItemInstance | null)[];
+  lastRunTime: number;
+  runHistory: RunHistoryEntry[];
+}
+
+export interface RunHistoryEntry {
+  seed: number;
+  floorsReached: number;
+  turnsElapsed: number;
+  monstersKilled: number;
+  goldCollected: number;
+  causeOfDeath: string;
+  timestamp: number;
+}
+
+export enum UpgradeId {
+  BLACKSMITH = 'blacksmith',
+  APOTHECARY = 'apothecary',
+  TRAINING_GROUNDS = 'training_grounds',
+  WATCHTOWER = 'watchtower',
+  LIBRARY = 'library',
+  TAVERN_EXPANSION = 'tavern_expansion',
+  TREASURY_VAULT = 'treasury_vault',
+  SHRINE = 'shrine',
+}
+
+export interface VillageUpgrade {
+  id: UpgradeId;
+  name: string;
+  description: string;
+  benefit: string;
+  maxLevel: number;
+  currentLevel: number;
+  baseCost: number;            // cost multiplied by (currentLevel + 1)
+}
+
+export interface TavernQuest {
+  id: string;
+  title: string;
+  description: string;
+  reward: number;
+  requiredFloor: number;
+  assignedAgent?: string;
+  completed: boolean;
+  type: 'kill' | 'collect' | 'explore' | 'boss';
+}
+
+export interface TownState {
+  version: number;              // schema version for migrations
+  treasury: number;
+  townLevel: number;
+  agents: AgentRecord[];
+  upgrades: VillageUpgrade[];
+  quests: TavernQuest[];
+  hallOfRecords: {
+    totalRuns: number;
+    totalKills: number;
+    totalGold: number;
+    bestRun: RunHistoryEntry | null;
+    deathLog: { agentName: string; cause: string; floor: number; timestamp: number }[];
+  };
+  shopInventory: { type: ObjectType; enchantment: number; price: number; stock: number }[];
+  lastSaved: number;
 }

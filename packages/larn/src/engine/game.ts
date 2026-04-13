@@ -190,6 +190,7 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
     floorsReached: state.player.currentLevel,
     turnsElapsed: state.turnCount,
     monstersKilled: 0, // Would track during game
+    goldCollected: state.player.gold,
     lootCollected: state.player.inventory.filter(item => item !== null) as any[],
     causeOfDeath,
     log,

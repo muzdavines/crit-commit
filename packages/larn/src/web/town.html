@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Town of Larn — Crit Commit</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background: #0a0a0e;
+      color: #ccc;
+      font-family: 'Courier New', 'Consolas', 'Liberation Mono', monospace;
+      display: flex;
+      justify-content: center;
+      padding: 20px;
+    }
+
+    #town-container {
+      max-width: 720px;
+      width: 100%;
+    }
+
+    #terminal {
+      background: #000;
+      padding: 12px 16px;
+      border: 1px solid #333;
+      border-radius: 4px;
+      font-size: 13px;
+      line-height: 1.4;
+      white-space: pre;
+      min-height: 600px;
+      overflow-y: auto;
+      box-shadow: 0 0 30px rgba(0, 80, 60, 0.15);
+    }
+
+    #terminal div {
+      min-height: 1em;
+    }
+
+    #town-message {
+      height: 24px;
+      padding: 4px 16px;
+      font-size: 12px;
+    }
+
+    #footer {
+      padding: 8px 16px;
+      color: #444;
+      font-size: 11px;
+      text-align: center;
+    }
+
+    /* ═══════════════ BBS ANSI COLOR CLASSES ═══════════════ */
+
+    /* Base colors */
+    .ansi-white { color: #bbb; }
+    .ansi-gray { color: #666; }
+    .ansi-dark { color: #333; }
+    .ansi-red { color: #a33; }
+    .ansi-green { color: #3a3; }
+    .ansi-blue { color: #44a; }
+    .ansi-cyan { color: #3aa; }
+    .ansi-yellow { color: #aa3; }
+    .ansi-magenta { color: #a3a; }
+
+    /* Bright / bold variants */
+    .ansi-bright-white { color: #fff; }
+    .ansi-bright-cyan { color: #5ff; }
+    .ansi-bright-yellow { color: #ff5; }
+    .ansi-bright-green { color: #5f5; }
+    .ansi-bright-red { color: #f55; }
+    .ansi-bright-magenta { color: #f5f; }
+
+    .ansi-bold { font-weight: bold; }
+
+    /* Scanline overlay for extra retro feel */
+    #terminal::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      pointer-events: none;
+      background: repeating-linear-gradient(
+        0deg,
+        rgba(0, 0, 0, 0.03) 0px,
+        rgba(0, 0, 0, 0.03) 1px,
+        transparent 1px,
+        transparent 2px
+      );
+    }
+
+    #terminal {
+      position: relative;
+    }
+
+    /* Selection styling */
+    ::selection {
+      background: #264f78;
+      color: #fff;
+    }
+  </style>
+</head>
+<body>
+  <div id="town-container">
+    <div id="terminal"></div>
+    <div id="town-message"></div>
+    <div id="footer">
+      ═══ Caverns of Larn — Town Hub ═══ Connected at 2400 baud ═══
+    </div>
+  </div>
+  <script type="module" src="./town.ts"></script>
+</body>
+</html>
