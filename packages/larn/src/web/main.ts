@@ -24,6 +24,7 @@ let currentGameState: any = null;
 let currentSeed = Math.floor(Math.random() * 1000000);
 let currentSpeed = 500; // ms per turn
 let lastMapSnapshot: any[][] | null = null; // cache last known map snapshot
+let lastPlayerState: any = {}; // cache last known full player state
 let activeAgentId: string | null = null; // agent from town, if any
 let activeBonuses: UpgradeBonuses | undefined; // village upgrade bonuses
 
@@ -306,8 +307,11 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
     visited: true,
   };
 
-  // Build player state from turn log's stored state
-  const ps = entry.playerState || {};
+  // Build player state from turn log's stored state (cached between snapshots)
+  if (entry.playerState) {
+    lastPlayerState = entry.playerState;
+  }
+  const ps = lastPlayerState;
   const gameState: any = {
     player: {
       x: entry.playerPos.x,
@@ -325,6 +329,7 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
       weapon: ps.weapon || null,
       armor: ps.armor || null,
       shield: ps.shield || null,
+      inventory: ps.inventory || [],
       strength: ps.strength || 12,
       intelligence: ps.intelligence || 12,
       wisdom: ps.wisdom || 12,
