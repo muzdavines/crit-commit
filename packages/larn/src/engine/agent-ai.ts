@@ -112,9 +112,8 @@ export function agentDecideAction(state: GameState): AgentAction {
   }
 
   // TIER 6: NAVIGATION
-  // First, go grab nearby visible loot (only if we have space)
-  const hasInvSpace = state.player.inventory.some(slot => !slot);
-  const lootTarget = hasInvSpace ? findNearestLoot(level, state.player.x, state.player.y) : null;
+  // Always seek loot — swap logic in Tier 3 handles full inventory
+  const lootTarget = findNearestLoot(level, state.player.x, state.player.y);
   if (lootTarget) {
     const path = findPathTo(level, state.player.x, state.player.y, lootTarget.x, lootTarget.y);
     if (path.length > 1) {

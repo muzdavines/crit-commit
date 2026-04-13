@@ -188,6 +188,7 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
         blindCount: state.player.blindCount,
         confuse: state.player.confuse,
         halfDam: state.player.halfDam,
+        inventory: state.player.inventory.map(i => i ? { ...i } : null),
       };
     }
 

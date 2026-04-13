@@ -13,6 +13,8 @@ import { TerminalRenderer } from './terminal.js';
 import { loadTownState, saveTownState, recordRunResult } from './town/town-state.js';
 import { AgentStatus } from '../engine/types.js';
 import { computeUpgradeBonuses, UpgradeBonuses } from '../engine/upgrade-effects.js';
+import { getItemName } from '../engine/items-engine.js';
+import { ObjectType } from '../engine/types.js';
 
 // Global state
 let playbackController: PlaybackController | null = null;
@@ -52,6 +54,7 @@ function initializeUI(): void {
 
   // Wire up buttons
   setupButtons();
+  setupSidebarTabs();
 
   // If deployed from town, auto-start the run
   if (activeAgentId) {
@@ -59,6 +62,109 @@ function initializeUI(): void {
   } else {
     renderWelcome();
   }
+}
+
+function setupSidebarTabs(): void {
+  const tabs = document.querySelectorAll('.sidebar-tab');
+  tabs.forEach(tab => {
+    tab.addEventListener('click', () => {
+      const target = (tab as HTMLElement).dataset.tab;
+      // Toggle active tab
+      tabs.forEach(t => t.classList.remove('active'));
+      tab.classList.add('active');
+      // Toggle panels
+      document.querySelectorAll('.sidebar-panel').forEach(p => {
+        (p as HTMLElement).style.display = 'none';
+      });
+      if (target === 'log') {
+        const el = document.getElementById('event-log');
+        if (el) el.style.display = '';
+      } else if (target === 'inventory') {
+        const el = document.getElementById('inventory-panel');
+        if (el) el.style.display = '';
+      }
+    });
+  });
+}
+
+function categorizeItem(type: ObjectType): string {
+  const weapons = [ObjectType.ODAGGER, ObjectType.OSPEAR, ObjectType.OBATTLEAXE,
+    ObjectType.OLONGSWORD, ObjectType.O2SWORD, ObjectType.OSWORD,
+    ObjectType.OSWORDofSLASHING, ObjectType.OHAMMER, ObjectType.OLANCE,
+    ObjectType.OVORPAL, ObjectType.OSLAYER];
+  const armors = [ObjectType.OLEATHER, ObjectType.OSTUDLEATHER, ObjectType.ORING,
+    ObjectType.OCHAIN, ObjectType.OSPLINT, ObjectType.OPLATE,
+    ObjectType.OPLATEARMOR, ObjectType.OSSPLATE, ObjectType.OSHIELD, ObjectType.OELVENCHAIN];
+  const rings = [ObjectType.OPROTRING, ObjectType.OSTRRING, ObjectType.ODEXRING,
+    ObjectType.OCLEVERRING, ObjectType.OENERGYRING, ObjectType.ODAMRING,
+    ObjectType.OREGENRING, ObjectType.ORINGOFEXTRA];
+
+  if (weapons.includes(type)) return 'weapon';
+  if (armors.includes(type)) return 'armor';
+  if (rings.includes(type)) return 'ring';
+  if (type === ObjectType.OPOTION) return 'potion';
+  if (type === ObjectType.OSCROLL) return 'scroll';
+  return 'misc';
+}
+
+function updateInventoryPanel(playerState: any): void {
+  const panel = document.getElementById('inventory-panel');
+  if (!panel) return;
+
+  let html = '';
+
+  // Equipment section
+  html += '<div class="inv-section">';
+  html += '<div class="inv-header">⚔ Equipment</div>';
+
+  const weapon = playerState.weapon;
+  const armor = playerState.armor;
+  const shield = playerState.shield;
+
+  html += `<div class="inv-item inv-weapon">Weapon: ${weapon
+    ? getItemName(weapon.type, weapon.enchantment) + (weapon.enchantment ? ` +${weapon.enchantment}` : '')
+    : '<span class="inv-empty">(none)</span>'}</div>`;
+  html += `<div class="inv-item inv-armor">Armor: ${armor
+    ? getItemName(armor.type, armor.enchantment) + (armor.enchantment ? ` +${armor.enchantment}` : '')
+    : '<span class="inv-empty">(none)</span>'}</div>`;
+  html += `<div class="inv-item inv-armor">Shield: ${shield
+    ? getItemName(shield.type, shield.enchantment)
+    : '<span class="inv-empty">(none)</span>'}</div>`;
+  html += '</div>';
+
+  // Gold
+  html += `<div class="inv-section"><div class="inv-item inv-gold">💰 ${(playerState.gold || 0).toLocaleString()} gold</div></div>`;
+
+  // Inventory section
+  html += '<div class="inv-section">';
+  html += '<div class="inv-header">🎒 Inventory</div>';
+
+  const inventory = playerState.inventory || [];
+  let hasItems = false;
+  for (let i = 0; i < inventory.length; i++) {
+    const item = inventory[i];
+    if (!item) continue;
+    hasItems = true;
+
+    const cat = categorizeItem(item.type);
+    const name = getItemName(item.type, item.enchantment);
+    const showBonus = item.enchantment && item.type !== ObjectType.OPOTION && item.type !== ObjectType.OSCROLL;
+    const letter = String.fromCharCode(97 + i);
+
+    html += `<div class="inv-item inv-${cat}">`;
+    html += `<span class="inv-slot">${letter})</span> ${name}${showBonus ? ` +${item.enchantment}` : ''}`;
+    html += '</div>';
+  }
+
+  if (!hasItems) {
+    html += '<div class="inv-item inv-empty">(empty)</div>';
+  }
+
+  const usedSlots = inventory.filter((i: any) => i !== null).length;
+  html += `<div class="inv-item" style="color:#444;margin-top:4px">${usedSlots}/26 slots used</div>`;
+  html += '</div>';
+
+  panel.innerHTML = html;
 }
 
 function setupButtons(): void {
@@ -264,6 +370,9 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
 
   // Render frame
   terminalRenderer.renderFrame(mapLines, hudLines, logLines);
+
+  // Update inventory panel with current player state
+  updateInventoryPanel(gameState.player);
 }
 
 function renderFinish(runResult: any): void {

@@ -94,16 +94,41 @@
       flex-direction: column;
     }
 
-    #sidebar h2 {
-      color: #4a4;
-      font-size: 14px;
-      margin: 0 0 8px 0;
+    #sidebar-tabs {
+      display: flex;
+      gap: 0;
       padding-top: 48px; /* align with terminal */
+      margin-bottom: 0;
     }
 
-    #event-log {
+    .sidebar-tab {
+      flex: 1;
+      background: #1a1a1a;
+      color: #666;
+      border: 1px solid #333;
+      border-bottom: none;
+      padding: 6px 12px;
+      cursor: pointer;
+      font-family: monospace;
+      font-size: 12px;
+    }
+
+    .sidebar-tab.active {
+      background: #0a0a0a;
+      color: #4a4;
+      font-weight: bold;
+      border-bottom: 1px solid #0a0a0a;
+    }
+
+    .sidebar-tab:hover:not(.active) {
+      background: #222;
+      color: #888;
+    }
+
+    .sidebar-panel {
       background: #0a0a0a;
       border: 1px solid #333;
+      border-top: none;
       padding: 8px;
       font-family: 'Courier New', monospace;
       font-size: 11px;
@@ -153,6 +178,39 @@
       font-size: 10px;
     }
 
+    /* Inventory panel */
+    #inventory-panel .inv-section {
+      margin-bottom: 8px;
+    }
+
+    #inventory-panel .inv-header {
+      color: #4a4;
+      font-weight: bold;
+      border-bottom: 1px solid #222;
+      margin-bottom: 4px;
+      padding-bottom: 2px;
+    }
+
+    #inventory-panel .inv-item {
+      padding: 1px 0;
+      color: #ccc;
+    }
+
+    #inventory-panel .inv-empty {
+      color: #333;
+    }
+
+    #inventory-panel .inv-slot {
+      color: #555;
+    }
+
+    #inventory-panel .inv-weapon { color: #f88; }
+    #inventory-panel .inv-armor { color: #88f; }
+    #inventory-panel .inv-potion { color: #f8f; }
+    #inventory-panel .inv-scroll { color: #ff8; }
+    #inventory-panel .inv-ring { color: #8ff; }
+    #inventory-panel .inv-gold { color: #ff0; font-weight: bold; }
+
     /* Color classes */
     .wall { color: #666; }
     .floor { color: #333; }
@@ -188,8 +246,12 @@
       <div id="run-info"></div>
     </div>
     <div id="sidebar">
-      <h2>📜 Adventure Log</h2>
-      <div id="event-log"></div>
+      <div id="sidebar-tabs">
+        <button class="sidebar-tab active" data-tab="log">📜 Log</button>
+        <button class="sidebar-tab" data-tab="inventory">🎒 Inventory</button>
+      </div>
+      <div id="event-log" class="sidebar-panel active"></div>
+      <div id="inventory-panel" class="sidebar-panel" style="display:none"></div>
     </div>
   </div>
   <script type="module" src="./main.ts"></script>
