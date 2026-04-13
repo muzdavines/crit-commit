@@ -33,10 +33,18 @@ function escapeHtml(s: string): string {
 }
 
 /**
+ * Sentinel color value meaning "this segment is already HTML — pass through as-is."
+ */
+export const RAW = '__raw__' as unknown as Color;
+
+/**
  * Build a styled line from mixed segments.
+ * Use RAW as the color to pass pre-built HTML through without escaping.
  */
 export function line(...segments: [string, Color, boolean?][]): string {
-  return segments.map(([text, color, bold]) => span(text, color, bold)).join('');
+  return segments.map(([text, color, bold]) =>
+    color === (RAW as any) ? text : span(text, color, bold)
+  ).join('');
 }
 
 /**

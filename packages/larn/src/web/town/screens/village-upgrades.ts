@@ -6,7 +6,7 @@
 import { TownState, UpgradeId } from '../../../engine/types.js';
 import {
   span, line, pad, boxTop, boxBottom, boxRow, boxDivider,
-  locationHeader, menuOption, prompt, progressBar,
+  locationHeader, menuOption, prompt, progressBar, RAW,
 } from '../ansi-builder.js';
 
 export function renderVillageUpgrades(state: TownState): string[] {
@@ -40,7 +40,7 @@ export function renderVillageUpgrades(state: TownState): string[] {
       ['/', 'gray'],
       [String(upgrade.maxLevel), 'gray'],
       ['  ', 'dark'],
-      [progressBar(upgrade.currentLevel, upgrade.maxLevel, 10, 'bright-green', 'dark'), 'white'],
+      [progressBar(upgrade.currentLevel, upgrade.maxLevel, 10, 'bright-green', 'dark'), RAW],
       ['  ', 'dark'],
       [maxed ? 'MAXED' : `${cost}g`, maxed ? 'bright-green' : (affordable ? 'bright-yellow' : 'bright-red')],
     ), W, 'double'));
