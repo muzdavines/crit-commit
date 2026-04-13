@@ -1,0 +1,21 @@
+{
+  "name": "crit-commit",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "workspaces": ["packages/*"],
+  "scripts": {
+    "lint": "node node_modules/eslint/bin/eslint.js .",
+    "typecheck": "node node_modules/typescript/bin/tsc -b packages/shared packages/scanner packages/game-engine packages/cli",
+    "build": "npm run build --workspaces --if-present",
+    "test": "node node_modules/vitest/vitest.mjs run --reporter=verbose",
+    "dev": "npm run dev --workspace=packages/scanner"
+  },
+  "devDependencies": {
+    "@types/node": "^20.0.0",
+    "eslint": "^9.0.0",
+    "typescript": "^5.6.0",
+    "typescript-eslint": "^8.0.0",
+    "vitest": "^3.0.0"
+  }
+}

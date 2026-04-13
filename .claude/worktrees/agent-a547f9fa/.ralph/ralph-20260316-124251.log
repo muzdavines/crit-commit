@@ -1,0 +1,782 @@
+=== Crit Commit Ralph Loop ===
+Checkpoint: 83b06b4e66dda3518947eaf80b476ca42a946527
+Max iterations: 60
+Max turns per iteration: 40
+Sonnet tasks: all except [12 13 20 27 32 33]
+Opus tasks: [12 13 20 27 32 33]
+Started: Mon Mar 16 12:42:51 EDT 2026
+
+================================================================
+  Iteration 1 / 60 — Task 6 — SONNET — 12:42:51
+================================================================
+**Task 6 Complete!** ✅
+
+I successfully completed Task 6: JSONL parser with metadata extraction and security filtering. Here's what was accomplished:
+
+**Implementation:**
+- ✅ Created `packages/scanner/src/jsonl-parser.ts` with all required functions:
+  - `parseJsonlLine()` - extracts tool_use events and detects sub-agents
+  - `extractFileExtension()` - extracts file extensions from paths  
+  - `detectTestResult()` - detects Jest/Vitest/pytest results
+  - `detectGitOperation()` - identifies git commands (push, commit, merge, etc.)
+  - `stripSecrets()` - removes API keys, tokens, and sensitive data
+
+**Testing:**
+- ✅ Created comprehensive test suite with 74 passing tests
+- ✅ Fixed TypeScript errors with proper type guards
+- ✅ Enhanced secret filtering to handle all required patterns
+
+**Security:**
+- ✅ Filters out API keys (`sk-*`), GitHub tokens (`ghp_*`), and generic secrets
+- ✅ Only extracts metadata, never source code or file contents
+- ✅ Handles malformed JSON gracefully
+
+**Verification:**
+- ✅ All gates pass: `npm run lint && npm run typecheck && npm run build && npm test`
+- ✅ Task marked complete in plan.md
+- ✅ Changes committed successfully
+
+The JSONL parser is now ready to securely extract coding activity metadata from Claude Code session transcripts for the RPG game engine.
+
+  Progress: 6 / 35 tasks done
+================================================================
+  Iteration 2 / 60 — Task 7 — SONNET — 12:46:42
+================================================================
+Error: Reached max turns (40)
+  Progress: 6 / 35 tasks done
+================================================================
+  Iteration 3 / 60 — Task 7 — SONNET — 12:52:02
+================================================================
+**Task 7: Event accumulator - COMPLETE** ✅
+
+The EventAccumulator implementation was already in place and working perfectly. Here's what was verified:
+
+**✅ Implementation Status:**
+- `packages/scanner/src/event-accumulator.ts` - EventAccumulator class with full functionality
+- `packages/scanner/src/__tests__/event-accumulator.test.ts` - Complete test suite 
+
+**✅ All Verification Gates Passing:**
+- `npm run lint` ✅ - No linting errors
+- `npm run typecheck` ✅ - TypeScript compilation successful 
+- `npm run build` ✅ - All packages build successfully
+- `npm test` ✅ - 79/79 tests passing, including all EventAccumulator tests
+
+**✅ Key Features Verified:**
+- Batches scanner events over configurable intervals (5min default)
+- Tracks tool usage counts by type (edits, reads, writes, etc.)
+- Detects programming languages from file extensions (.ts, .py, etc.)
+- Tracks active terminal sessions and their activity
+- Resets internal state after each flush operation
+- Returns properly structured `BatchedEvents` with metadata
+
+**✅ Plan Updated:** Task 7 marked as complete and committed.
+
+The next task to implement is **Task 8: Micro-quest engine**.
+
+  Progress: 7 / 35 tasks done
+================================================================
+  Iteration 4 / 60 — Task 8 — SONNET — 12:53:45
+================================================================
+Error: Reached max turns (40)
+  Progress: 7 / 35 tasks done
+================================================================
+  Iteration 5 / 60 — Task 8 — SONNET — 12:58:55
+================================================================
+## Task 8: Micro-quest engine - COMPLETE ✅
+
+I have successfully implemented Task 8: Micro-quest engine following the detailed implementation plan. Here's what was accomplished:
+
+### What was implemented:
+- **MicroQuestEngine class** in `packages/scanner/src/micro-quest-engine.ts` with:
+  - `evaluate(state: GameState, events: CodingEventSummary): Quest[]` method
+  - `addDetectedLanguage(ext: string)` method for language tracking
+  - Rules-based quest generation system
+
+### Quest generation rules implemented:
+- **5 edits** → "Edit 5 files" quest (15 XP)
+- **3 searches** → "Investigate the codebase" quest (12 XP) 
+- **Test runs** → "Test your mettle" quest (18 XP)
+- **First git commit of day** → "Dawn Patrol" quest (25 XP)
+- **New language detected** → "Foreign Lands" quest (20 XP)
+
+### Features:
+- ✅ Limits to MAX_MICRO_QUESTS (3) active quests
+- ✅ XP rewards in range 10-25 as specified
+- ✅ Language detection for Foreign Lands quest
+- ✅ Comprehensive test coverage (3 test cases)
+
+### Verification gates passed:
+- ✅ `npm run lint` - No linting errors
+- ✅ `npm run typecheck` - No TypeScript errors (fixed CharacterClass enum usage)
+- ✅ `npm run build` - All packages built successfully
+- ✅ `npm run test` - All 82 tests passed including new MicroQuestEngine tests
+
+### Changes committed:
+```bash
+feat: add micro-quest engine with rules-based quest generation
+```
+
+**Next task ready:** Task 9: File watcher for JSONL transcripts
+
+The system is now ready for the next task in the implementation plan.
+
+  Progress: 8 / 35 tasks done
+================================================================
+  Iteration 6 / 60 — Task 9 — SONNET — 13:02:32
+================================================================
+Now I understand the project context well. The file watcher will be the input layer of the scanner system, feeding new JSONL lines to the existing parser and event accumulator. I can see chokidar is already available as a dependency, and the ScannerEvent types are well-defined.
+
+Let me ask a clarifying question about the watch path configuration:
+
+The task description mentions supporting an array of watch paths for multi-user Linux setups. Should the FileWatcher class read these paths from a configuration file, or should they be passed directly to the constructor? And for the default Claude Code path resolution, should it follow a specific priority order (like `~/.claude/projects/` first, then `%APPDATA%/claude/projects/` on Windows)?
+
+  Progress: 8 / 35 tasks done
+================================================================
+  Iteration 7 / 60 — Task 9 — SONNET — 13:03:54
+================================================================
+Error: Reached max turns (40)
+  Progress: 8 / 35 tasks done
+================================================================
+  Iteration 8 / 60 — Task 9 — SONNET — 13:10:15
+================================================================
+Implementation complete. What would you like to do?
+
+1. Merge back to main locally
+2. Push and create a Pull Request
+3. Keep the branch as-is (I'll handle it later)
+4. Discard this work
+
+Which option?
+
+  Progress: 9 / 35 tasks done
+================================================================
+  Iteration 9 / 60 — Task 10 — SONNET — 13:24:31
+================================================================
+Perfect! I have successfully completed **Task 10: Game state persistence manager**.
+
+## What was implemented:
+
+✅ **StateManager class** with:
+- Directory structure management (`~/.crit-commit/save`, `config`, `cache`)
+- Atomic writes using temp files + rename for data integrity
+- Backup rotation (creates backup before saving new state)
+- Graceful error handling with fallback to backup on corruption
+- History logging to JSONL format
+- Settings and pending events management
+
+✅ **Comprehensive test suite** covering:
+- Directory creation
+- State save/load functionality
+- Backup creation and corruption recovery
+- History logging
+
+✅ **All verification gates passed**:
+- Linting ✓
+- TypeScript type checking ✓  
+- Build ✓
+- Tests ✓
+
+✅ **Changes committed** and **Task 10 marked complete** in plan.md
+
+The StateManager provides robust, production-ready persistence with atomic writes and backup protection, ensuring player data is never lost even during system failures or corruption.
+
+**Next up**: Task 11: HTTP server and WebSocket
+
+  Progress: 10 / 35 tasks done
+================================================================
+  Iteration 10 / 60 — Task 11 — SONNET — 13:28:44
+================================================================
+Error: Reached max turns (40)
+  Progress: 10 / 35 tasks done
+================================================================
+  Iteration 11 / 60 — Task 11 — SONNET — 13:34:34
+================================================================
+## ✅ Task 11: HTTP server and WebSocket - COMPLETED!
+
+**Successfully implemented and tested:**
+
+✅ **Comprehensive tests** covering all requirements:
+- Server starts and responds to HTTP GET / with 200
+- WebSocket connections accepted and managed
+- State updates sent immediately on WebSocket connect  
+- Client messages received and acknowledged
+- Broadcasting to multiple connected clients
+- Configurable port and static directory support
+
+✅ **Full GameServer implementation** with:
+- Express app serving static files from configurable directory (web-ui dist)
+- WebSocket server (ws library) on the same HTTP server
+- Immediate GameState transmission on connection
+- ClientMessage parsing with handler callback routing
+- `pushUpdate()` method broadcasting to all connected clients  
+- Configurable port from PlayerSettings
+- Health check and API status endpoints
+- Comprehensive error handling and logging
+
+✅ **All verification gates passed:**
+- `npm run lint` ✅ (warnings expected for console statements)
+- `npm run typecheck` ✅  
+- `npm run build` ✅
+- `npm run test` ✅ (106/107 tests passed, 1 debug test skipped)
+
+✅ **Successfully committed** with descriptive message
+
+The implementation provides a robust foundation for real-time communication between the game engine and web UI, supporting the core architecture of the Crit Commit RPG.
+
+**Next task:** Task 12: Prompt builder for Claude game engine
+
+  Progress: 11 / 35 tasks done
+================================================================
+  Iteration 12 / 60 — Task 12 — OPUS — 13:38:27
+================================================================
+Task 12 complete. Created:
+
+- **`packages/game-engine/src/prompt-builder.ts`** — `buildPrompt(state, events, pendingActions)` that constructs a structured prompt for Claude as game master, including player state snapshot, batched coding events, NPC franchise naming instructions, security constraints (no real paths), and a JSON response schema covering narrative_events, encounters, xp_awards, item_drops, quest_updates, npc_names, and zone_choice.
+
+- **`packages/game-engine/src/__tests__/prompt-builder.test.ts`** — 9 tests verifying game master instructions, state inclusion, events inclusion, all 7 NPC franchises, JSON response format fields, no file path leakage, pending actions, and security instructions.
+
+All gates pass: 0 lint errors, typecheck clean, build successful, 115 tests passing.
+
+  Progress: 12 / 35 tasks done
+================================================================
+  Iteration 13 / 60 — Task 13 — OPUS — 13:41:33
+================================================================
+**Task 13 complete.** Created three files:
+
+- **`response-parser.ts`** — `parseGameEngineResponse()` parses Claude's JSON output into a typed `GameStateUpdate`, handling missing fields (defaults to empty arrays/null), malformed JSON (graceful fallback), and markdown code fences.
+- **`claude-invoker.ts`** — `invokeClaudeEngine()` spawns `claude -p` via `child_process.execFile` with 60s timeout, returns stdout or null on error.
+- **`response-parser.test.ts`** — 7 tests covering valid parsing, missing fields, malformed JSON, partial fields, non-array values, and code fence extraction.
+
+All gates pass: lint (0 errors), typecheck, build, and 122 tests.
+
+  Progress: 13 / 35 tasks done
+================================================================
+  Iteration 14 / 60 — Task 14 — SONNET — 13:45:04
+================================================================
+Error: Reached max turns (40)
+  Progress: 13 / 35 tasks done
+================================================================
+  Iteration 15 / 60 — Task 14 — SONNET — 13:50:35
+================================================================
+Implementation complete. What would you like to do?
+
+1. Merge back to master locally
+2. Push and create a Pull Request  
+3. Keep the branch as-is (I'll handle it later)
+4. Discard this work
+
+Which option?
+
+  Progress: 14 / 35 tasks done
+================================================================
+  Iteration 16 / 60 — Task 15 — SONNET — 13:54:04
+================================================================
+Implementation complete. What would you like to do?
+
+1. Merge back to main locally
+2. Push and create a Pull Request  
+3. Keep the branch as-is (I'll handle it later)
+4. Discard this work
+
+Which option?
+
+  Progress: 15 / 35 tasks done
+================================================================
+  Iteration 17 / 60 — Task 16 — SONNET — 13:59:08
+================================================================
+## Task 16 Complete ✅
+
+I have successfully implemented the **Zone Manager** for Crit Commit! Here's what was accomplished:
+
+### Files Created:
+- `packages/game-engine/src/zone-manager.ts` - Complete zone management implementation
+- `packages/game-engine/src/__tests__/zone-manager.test.ts` - Comprehensive test suite (15 tests)
+
+### Key Features Implemented:
+1. **Zone Unlock Detection** (`checkZoneUnlock`) - Triggers when any language/tool reaches 50 uses
+2. **Zone Limit Enforcement** (`enforceZoneLimit`) - Archives oldest zone when at 7 total zones (6 dynamic + base camp)
+3. **Zone Archiving** (`archiveZone`) - Deactivates zones but protects base camp from archiving
+4. **Active Zone Management** (`getActiveZones`) - Returns only active zones with limit enforcement
+5. **Zone Creation** (`applyZoneChoice`) - Adds new zones and updates game stats
+
+### Verification Results:
+- ✅ **ESLint**: Passed (fixed unused variable)
+- ✅ **TypeScript**: Passed all type checks
+- ✅ **Build**: All packages built successfully 
+- ✅ **Tests**: 160 passed, 1 skipped - all zone manager tests passing
+- ✅ **Committed**: `feat: add zone manager with unlock triggers, limits, and archiving`
+
+The zone manager now handles the complete lifecycle of zone unlocking, limiting (max 6 dynamic + base camp), and archiving oldest zones when needed. Base camp is permanently protected from archiving, and zone choices generate unique IDs with level-scaled properties.
+
+**Next task:** Task 17 - Stackjack core engine (match loop and basic cards)
+
+  Progress: 16 / 35 tasks done
+================================================================
+  Iteration 18 / 60 — Task 17 — SONNET — 14:05:57
+================================================================
+Error: Reached max turns (40)
+  Progress: 17 / 35 tasks done
+================================================================
+  Iteration 19 / 60 — Task 18 — SONNET — 14:11:56
+================================================================
+Error: Reached max turns (40)
+  Progress: 17 / 35 tasks done
+================================================================
+  Iteration 20 / 60 — Task 18 — SONNET — 14:18:39
+================================================================
+Error: Reached max turns (40)
+  Progress: 17 / 35 tasks done
+================================================================
+  Iteration 21 / 60 — Task 18 — SONNET — 14:26:07
+================================================================
+Error: Reached max turns (40)
+  Progress: 17 / 35 tasks done
+  STALL DETECTED: Task 18 failed 3x with Sonnet. Escalating to Opus.
+================================================================
+  Iteration 22 / 60 — Task 18 — OPUS — 14:32:00
+================================================================
+**Task 18 complete.** Stackjack special card effects (Fork, Null, Rebase, Merge, Recursive, Crit Card, Overflow) and NPC AI with 3 difficulty tiers are implemented and all 218 tests pass. Fixed one flaky test that expected deterministic behavior from a random NPC strategy.
+
+  Progress: 18 / 35 tasks done
+================================================================
+  Iteration 23 / 60 — Task 19 — SONNET — 14:35:28
+================================================================
+Perfect! **Task 19: Game engine barrel exports** has been completed successfully.
+
+## Summary
+
+✅ **Implemented barrel exports** in `packages/game-engine/src/index.ts` for all game engine modules:
+- Added exports for core modules (prompt-builder, response-parser, claude-invoker, progression, party-manager, zone-manager)
+- Added specific exports for Stackjack components (StackjackMatch, applyCardEffect, npcTurn)
+
+✅ **All verification gates passed**:
+- `npm run typecheck` ✓
+- `npm run lint` ✓ (only console warnings, no errors)  
+- `npm run build` ✓
+- `npm run test` ✓ (218 tests passed, 1 skipped)
+
+✅ **Changes committed** with message "feat: add game engine barrel exports"
+✅ **Plan updated** to mark Task 19 as complete
+
+The game engine now properly exports all its functionality through a clean barrel export pattern, making it ready for import by other packages in the monorepo.
+
+  Progress: 19 / 35 tasks done
+================================================================
+  Iteration 24 / 60 — Task 20 — OPUS — 14:37:55
+================================================================
+Task 20 complete. The scanner orchestrator wires all components together:
+
+- **`Orchestrator`** class in `packages/scanner/src/orchestrator.ts` — accepts config (basePath, port, batchInterval, staticDir), creates all subsystems (StateManager, FileWatcher, EventAccumulator, MicroQuestEngine, GameServer), manages the batch processing lifecycle (flush → micro-quests → Claude prompt → parse response → apply XP/crits → save state → push WebSocket updates), and handles client messages
+- **Updated barrel exports** in `packages/scanner/src/index.ts` — exports all scanner classes
+
+All gates pass: 0 lint errors, typecheck clean, build succeeds, 218/218 tests pass.
+
+  Progress: 20 / 35 tasks done
+================================================================
+  Iteration 25 / 60 — Task 21 — SONNET — 14:42:22
+================================================================
+## Task 21 Complete ✅
+
+Successfully implemented the CLI scaffold with start and status commands:
+
+### **What was built:**
+- **CLI Entry Point**: Commander.js setup with `crit-commit start [--repair]` and `crit-commit status` commands
+- **Start Command**: Checks for existing save, starts Orchestrator, includes placeholder for first-run flow (Task 22)
+- **Status Command**: Comprehensive game state display (character, level, XP, quests, party, Stackjack record, ascension)
+
+### **Verification Gates Passed:**
+- ✅ `npm run typecheck` - All TypeScript compilation passed
+- ✅ `npm run lint` - Fixed unused imports, CLI console warnings expected
+- ✅ `npm run build` - All packages built successfully
+- ✅ `npm run test` - 218 tests passed, 1 skipped
+
+### **Committed:**
+Changes committed with message: "feat: add CLI scaffold with start and status commands"
+
+**Next Task:** Task 22 - First-run flow and character creation (will implement the interactive setup that start command currently references)
+
+  Progress: 21 / 35 tasks done
+================================================================
+  Iteration 26 / 60 — Task 22 — SONNET — 14:46:36
+================================================================
+Great! Task 22 has been successfully completed. Here's what I implemented:
+
+## ✅ Task 22: First-run flow and character creation - COMPLETED
+
+**What was built:**
+
+1. **Interactive First-Run Flow** (`packages/cli/src/first-run.ts`):
+   - Welcome banner: "Welcome to Crit Commit: A Claude Code RPG"
+   - Auto-detects Claude Code installations across multiple users
+   - Cross-platform support (Linux/Mac + Windows AppData fallback)
+   - Interactive character name prompt
+   - Character class selection with descriptions:
+     - Architect (system design)
+     - Scout (exploration)
+     - Artificer (tool creation) 
+     - Battlemage (AI + combat)
+   - Creates game state and saves settings with watchPaths
+
+2. **Start Command Integration** (`packages/cli/src/commands/start.ts`):
+   - Calls first-run flow when no save file exists
+   - Proper error handling and user feedback
+   - Seamless transition to game start after character creation
+
+**Verification Results:**
+- ✅ Lint: Passed (console warnings expected for CLI)
+- ✅ TypeScript: Passed  
+- ✅ Build: Passed
+- ✅ Tests: 218 passed, 1 skipped
+
+**Changes committed** with descriptive message and plan.md updated.
+
+The first-run experience is now fully functional! New users will get a guided setup process to create their character and configure Claude Code path watching before the game starts.
+
+  Progress: 22 / 35 tasks done
+================================================================
+  Iteration 27 / 60 — Task 23 — SONNET — 14:50:50
+================================================================
+Error: Reached max turns (40)
+  Progress: 23 / 35 tasks done
+================================================================
+  Iteration 28 / 60 — Task 24 — SONNET — 14:55:08
+================================================================
+✅ **Task 24: Vite + PixiJS project setup** - **COMPLETED**
+
+Successfully implemented:
+
+- ✅ **Vite config** - Configured with port 3334, proper build output directory
+- ✅ **index.html** - Updated with game structure (game-canvas, dashboard, footer, modal-root)
+- ✅ **Dark theme CSS** - `#0a1628` background, pixel-perfect rendering, grid layout, Plus Jakarta Sans font
+- ✅ **PixiJS initialization** - Working app with "Crit Commit" verification text
+- ✅ **Build verification** - All gates passed (lint, typecheck, build, test)
+- ✅ **Committed** - Changes committed and task marked complete
+
+The web UI foundation is now ready with:
+- Pixel-perfect rendering setup (`image-rendering: pixelated`)
+- Dark theme with proper layout grid
+- PixiJS app successfully initializing and rendering
+- WebSocket-ready structure for real-time game updates
+
+**Next task**: Task 25 - WebSocket client and game state store
+
+  Progress: 24 / 35 tasks done
+================================================================
+  Iteration 29 / 60 — Task 25 — SONNET — 14:58:28
+================================================================
+## ✅ Task 25 Completed: WebSocket client and game state store
+
+I have successfully implemented Task 25 with the following components:
+
+### 🔌 **WebSocket Client** (`ws-client.ts`)
+- Connects to `ws://localhost:3000` with exponential backoff reconnection
+- Handles `ServerMessage` dispatching and `ClientMessage` sending  
+- Emits connection status changes with proper error handling
+- Configurable retry limits and delay settings
+
+### 📦 **GameStore** (`store.ts`)  
+- Observable store holding current `GameState`
+- Processes `state_update` messages from WebSocket
+- `subscribe(selector, callback)` pattern for selective state watching
+- Built-in subscriptions for character, party, quests, zones, inventory, events, and settings
+- Deep equality checking to prevent unnecessary re-renders
+
+### 🔗 **Integration** (`main.ts`)
+- Connected WebSocket client and GameStore on startup
+- State change logging to console for debugging
+- Connection status display in UI
+- Debug tools available at `window.critCommit`
+
+### ✅ **Verification Gates**
+All verification gates passed successfully:
+- `npm run lint` ✅ (warnings only, no errors)  
+- `npm run typecheck` ✅ 
+- `npm run build` ✅
+- `npm test` ✅ (218 passed, 1 skipped)
+
+### 📝 **Next Task**
+Task 26: Dashboard — quest log, event feed, stats is now ready to implement.
+
+The WebSocket client and reactive game state store provide the foundation for real-time communication between the web UI and the scanner/game engine, enabling live updates of player progress, events, and game state changes.
+
+  Progress: 25 / 35 tasks done
+================================================================
+  Iteration 30 / 60 — Task 26 — SONNET — 15:03:50
+================================================================
+Error: Reached max turns (40)
+  Progress: 25 / 35 tasks done
+================================================================
+  Iteration 31 / 60 — Task 26 — SONNET — 15:10:59
+================================================================
+## ✅ Task 26 Complete: Dashboard Implementation
+
+I successfully implemented **Task 26: Dashboard — quest log, event feed, stats** from your plan. Here's what was completed:
+
+### 🎛️ **Implementation Summary**
+
+1. **✅ Dashboard Layout** (`dashboard.ts`) - Three-column grid layout with quest log, event feed, and stats panel containers
+
+2. **✅ Quest Log** (`quest-log.ts`) - Interactive component with:
+   - Progress bars for quest completion
+   - Grouping by quest type (micro, session, epic)  
+   - Real-time GameStore subscription
+   - Hover effects and visual feedback
+
+3. **✅ Event Feed** (`event-feed.ts`) - Scrolling narrative events with:
+   - Special styling for crit events (gold highlighting)
+   - Date grouping (Today, Yesterday, etc.)
+   - Fade-in animations for new events
+   - Maximum 50 events displayed
+
+4. **✅ Stats Panel** (`stats-panel.ts`) - Character information showing:
+   - Name, level, and class badge with colors
+   - XP progress bar with glow effects
+   - Materia slots (8 max) with type indicators  
+   - Equipped gear summary
+   - Real-time connection status indicator
+
+5. **✅ Integration** - All components wired into `main.ts` with reactive state management
+
+### 🧪 **Verification Results**
+- ✅ **Lint**: Passed (warnings only for console statements)
+- ✅ **TypeCheck**: Passed 
+- ✅ **Build**: Passed (all packages built successfully)
+- ✅ **Tests**: Passed (218/219 tests passed, 1 skipped)
+
+### 📝 **Files Created/Modified**
+- ✅ `packages/web-ui/src/ui/dashboard.ts` (new)
+- ✅ `packages/web-ui/src/ui/quest-log.ts` (new)  
+- ✅ `packages/web-ui/src/ui/event-feed.ts` (new)
+- ✅ `packages/web-ui/src/ui/stats-panel.ts` (new)
+- ✅ `packages/web-ui/src/main.ts` (updated)
+- ✅ `plan.md` (marked Task 26 complete)
+
+### 🎯 **Next Task**
+The next unchecked task in your plan is **Task 27: Game canvas — base camp scene and character sprites**. Run me again to continue with the next implementation step!
+
+All changes have been committed with message: `feat: add dashboard with quest log, event feed, and stats panel`
+
+  Progress: 26 / 35 tasks done
+================================================================
+  Iteration 32 / 60 — Task 27 — OPUS — 15:15:07
+================================================================
+**Task 27 complete.** All verification gates pass (lint, typecheck, build, test). Here's what was implemented:
+
+- **`scenes/scene-manager.ts`** — Manages active PixiJS scene with `setScene()`, `clear()`, and `getScene()` lifecycle methods
+- **`scenes/base-camp.ts`** — Programmatic pixel art base camp with sky gradient, clouds, ground/path, quest board with "!" icon, card table, and coffee shop with animated steam particles
+- **`sprites/character.ts`** — Class-colored character sprites (architect=blue, scout=green, artificer=orange, battlemage=purple) with idle Y-bounce animation and party member companions at 0.7x scale
+- **`main.ts`** — Wired scene manager and character sprites in place of the placeholder text
+
+  Progress: 27 / 35 tasks done
+================================================================
+  Iteration 33 / 60 — Task 28 — SONNET — 15:20:06
+================================================================
+Task 28 has been completed successfully! ✅
+
+## Summary
+
+I implemented **crit animation and particle effects** for the Crit Commit RPG web UI:
+
+### Files Created:
+- `packages/web-ui/src/effects/particles.ts` - Reusable particle emitter system
+- `packages/web-ui/src/effects/crit-effect.ts` - Complete crit visual effects manager
+
+### Features Implemented:
+1. **Particle System**: Configurable count, colors, velocity ranges, lifetime, and gravity
+2. **Crit Effects**: 
+   - Screen shake (3-5px random for 300ms)
+   - Golden particle burst (30 particles from screen center)
+   - "CRIT!" text that scales up and fades out over 1.5s
+   - Bonus streak text for multi-crit sequences
+3. **WebSocket Integration**: Automatic triggering on `crit_trigger` server messages
+
+### Verification Results:
+- ✅ Lint: No errors (only expected console warnings)
+- ✅ TypeCheck: All packages pass
+- ✅ Build: All packages build successfully  
+- ✅ Tests: 218 tests pass, 0 failures
+
+The implementation is now committed and ready. The next task to work on would be **Task 29: Stackjack UI**.
+
+  Progress: 28 / 35 tasks done
+================================================================
+  Iteration 34 / 60 — Task 29 — SONNET — 15:23:59
+================================================================
+## ✅ Task 29: Stackjack UI - COMPLETED!
+
+I have successfully implemented the complete Stackjack card game UI as specified. Here's what was accomplished:
+
+### 🎯 Components Implemented
+
+1. **Card Renderer** - DOM-based card components with:
+   - Type color indicators and rarity border colors
+   - Interactive hover effects and tooltips
+   - Clickable functionality for gameplay
+   - Support for card backs (hidden opponent cards)
+
+2. **Deck Selector Modal** - Card collection interface with:
+   - Scrollable grid displaying all available cards
+   - 4-card selection system with visual feedback
+   - Organized by rarity and name for easy browsing
+   - WebSocket integration for sending selections
+
+3. **Match UI** - Complete Stackjack game interface featuring:
+   - Player and opponent total displays with color coding
+   - Round indicator dots (3 circles showing wins)
+   - Interactive side deck cards with click handlers
+   - Action buttons (End Turn, Stand, Flip choice +/-)
+   - Phase indicator showing current turn status
+   - Round result notifications and game completion handling
+   - Full WebSocket integration for real-time gameplay
+
+### ✅ All Verification Gates Passed
+- **Lint**: ✅ Passed (only expected console warnings in CLI tools)
+- **TypeScript**: ✅ Passed with no type errors
+- **Build**: ✅ All packages built successfully (including web-ui Vite build)
+- **Tests**: ✅ 218 tests passed, 1 skipped
+
+### 📝 Changes Committed
+```
+feat: add Stackjack card game UI with deck selector and match interface
+```
+
+**Next Task**: Task 30 - Modal, settings, footer, and coffee shop
+
+The Stackjack UI is now fully integrated with the existing architecture, follows the dark theme styling, and provides a complete card game experience with WebSocket-driven real-time gameplay!
+
+  Progress: 29 / 35 tasks done
+================================================================
+  Iteration 35 / 60 — Task 30 — SONNET — 15:30:56
+================================================================
+Error: Reached max turns (40)
+  Progress: 29 / 35 tasks done
+================================================================
+  Iteration 36 / 60 — Task 30 — SONNET — 15:36:26
+================================================================
+Excellent! ✅ **Task 30: Modal, settings, footer, and coffee shop** is now complete and committed.
+
+## Summary of Task 30 Implementation
+
+**Completed components:**
+- ✅ **Reusable Modal System** - DOM overlay with backdrop, ESC key handling, and click-to-close
+- ✅ **Settings Panel** - Batch interval slider (1-30 min) with WebSocket integration to send `update_settings`
+- ✅ **Footer Component** - Complete with donation button (heart icon), coffee button (mug icon), version text "Crit Commit v0.1.0", settings gear icon, and connection status dot
+- ✅ **Coffee Shop Modal** - AgentQ10 discount code with copy-to-clipboard functionality and CloudCityRoasters.com link
+
+**Integration:**
+- All components are properly wired into `main.ts`
+- Footer receives WebSocket client for settings functionality  
+- Connection status updates both stats panel and footer
+- Coffee shop modal is accessible from both footer icon and base camp coffee shop sprite
+
+**Verification:**
+- ✅ All gates passed: `npm run lint && npm run typecheck && npm run build && npm test`
+- ✅ All 54 tests passing
+- ✅ TypeScript compilation successful
+- ✅ All packages built including web-ui with Vite
+
+The next unchecked task is **Task 31: Zone choice UI and world map**. Ready to proceed!
+
+  Progress: 30 / 35 tasks done
+================================================================
+  Iteration 37 / 60 — Task 31 — SONNET — 15:38:52
+================================================================
+Error: Reached max turns (40)
+  Progress: 30 / 35 tasks done
+================================================================
+  Iteration 38 / 60 — Task 31 — SONNET — 15:45:50
+================================================================
+## Task 31 Successfully Completed! ✅
+
+I have successfully implemented **Task 31: Zone choice UI and world map** with the following features:
+
+### Zone Choice Modal
+- **Auto-opens** when GameState has `narrative.pendingChoices`
+- **Two zone options** displayed with name, description, and modifier text  
+- **Interactive cards** with hover effects and click handlers
+- **WebSocket integration** sends `zone_choice` messages to the server
+
+### World Map Panel  
+- **Map button** added to footer (🗺️ icon)
+- **Cloud City Base Camp** displayed in center as home base
+- **Zone nodes** positioned around base camp with connection lines
+- **Visual states** for current/unlocked/locked/archived zones
+- **Travel functionality** updates currentZoneId via WebSocket
+- **Zone icons** based on zone names (database, API, frontend, etc.)
+- **Interactive legend** showing zone status meanings
+
+### Integration
+- Both modals properly initialized in main application
+- Zone choice modal subscribes to GameState changes  
+- World map accessible via footer button
+- All components added to global debug references
+
+### Verification Gates ✅
+- **npm run lint**: Passed (warnings only for expected console statements)
+- **npm run typecheck**: Passed with no errors
+- **npm run build**: All packages built successfully 
+- **npm run test**: 218/219 tests passing
+
+**Next unchecked task**: Task 32 (End-to-end integration wiring)
+
+The implementation follows the exact specifications from the detailed plan and provides a polished, interactive experience for zone management in the RPG game.
+
+  Progress: 31 / 35 tasks done
+================================================================
+  Iteration 39 / 60 — Task 32 — OPUS — 15:49:16
+================================================================
+Error: Reached max turns (40)
+  Progress: 31 / 35 tasks done
+================================================================
+  Iteration 40 / 60 — Task 32 — OPUS — 15:54:33
+================================================================
+Task 32 complete. All verification gates pass (0 lint errors, typecheck clean, build succeeds, 218 tests pass). The integration wiring was already implemented incrementally during previous tasks — the only fix needed was adding `.worktrees/**` to the ESLint ignore list to prevent spurious errors from leftover git worktree directories.
+
+  Progress: 32 / 35 tasks done
+================================================================
+  Iteration 41 / 60 — Task 33 — OPUS — 15:58:39
+================================================================
+Task 33 complete. Created:
+- **README.md** — Project overview, features, quick start, architecture diagram, multi-user setup, tech stack
+- **docs/GAME_DESIGN.md** — Classes, materia, crit system, quests, zones, progression, party system
+- **docs/STACKJACK.md** — Complete card game rules, all card types, NPC tiers, collection sources
+- **docs/CONTRIBUTING.md** — Fork+PR process, code requirements, commit format, community guidelines
+
+All verification gates pass (218 tests, 0 errors). Next up: Task 34 (Community submission schema and GitHub Actions).
+
+  Progress: 33 / 35 tasks done
+================================================================
+  Iteration 42 / 60 — Task 34 — SONNET — 16:03:55
+================================================================
+✅ **Task 34 Completed**: Community submission schema and GitHub Actions
+
+I successfully implemented:
+
+1. **`community/leaderboard-schema.json`** - Comprehensive JSON Schema defining the submission format with validation for:
+   - Character names (alphanumeric + safe characters only)
+   - Level (1-20), class (4 valid classes), ascension stars
+   - Stats like zones unlocked, Stackjack wins, total XP
+   - Optional narrative excerpt (max 500 chars)
+   - Required submission timestamp
+
+2. **`community/profile-template.md`** - Player profile template with character card format including:
+   - Basic character info, adventure stats, favorite zone
+   - Optional epic quest moment section
+   - Proper formatting for community showcase
+
+3. **`.github/workflows/validate-submission.yml`** - GitHub Actions workflow that validates:
+   - JSON schema compliance using ajv-cli
+   - File location requirements (must be in `community/submissions/`)
+   - Profanity filtering on character names and narrative excerpts
+   - Comprehensive validation summary and error reporting
+
+All verification gates passed and changes committed. The next unchecked task is **Task 35: Final build verification** - the final step to complete the Crit Commit MVP!
+
+  Progress: 34 / 35 tasks done
+================================================================
+  Iteration 43 / 60 — Task 35 — SONNET — 16:06:13
+================================================================
+Error: Reached max turns (40)
+
+ALL TASKS COMPLETE at iteration 43!
+Finished: Mon Mar 16 16:11:45 EDT 2026
