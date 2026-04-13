@@ -223,6 +223,22 @@ export function loadTownState(): TownState {
       // Future: migration logic here
       return createDefaultTownState();
     }
+    // Auto-recover agents: RECOVERING → IDLE after some time,
+    // and IN_DUNGEON → IDLE if stuck (page refresh, etc.)
+    const now = Date.now();
+    for (const agent of state.agents) {
+      if (agent.status === AgentStatus.RECOVERING) {
+        // Recover after 30 seconds (short for gameplay purposes)
+        if (now - agent.lastRunTime > 30_000) {
+          agent.status = AgentStatus.IDLE;
+        }
+      } else if (agent.status === AgentStatus.IN_DUNGEON) {
+        // If stuck in dungeon for more than 5 minutes, assume crash/refresh
+        if (agent.lastRunTime > 0 && now - agent.lastRunTime > 300_000) {
+          agent.status = AgentStatus.IDLE;
+        }
+      }
+    }
     return state;
   } catch {
     return createDefaultTownState();

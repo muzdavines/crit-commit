@@ -4,11 +4,14 @@
  */
 
 import { runGame } from '../engine/game.js';
+import { RunResult } from '../engine/types.js';
 import { renderLevel } from '../renderer/ascii.js';
 import { renderHUD } from '../renderer/hud.js';
 import { EventLog } from '../renderer/log.js';
 import { PlaybackController } from '../runner/playback.js';
 import { TerminalRenderer } from './terminal.js';
+import { loadTownState, saveTownState, recordRunResult } from './town/town-state.js';
+import { AgentStatus } from '../engine/types.js';
 
 // Global state
 let playbackController: PlaybackController | null = null;
@@ -18,6 +21,11 @@ let currentGameState: any = null;
 let currentSeed = Math.floor(Math.random() * 1000000);
 let currentSpeed = 500; // ms per turn
 let lastMapSnapshot: any[][] | null = null; // cache last known map snapshot
+let activeAgentId: string | null = null; // agent from town, if any
+
+// Check URL for agent parameter
+const urlParams = new URLSearchParams(window.location.search);
+activeAgentId = urlParams.get('agent');
 
 // Initialize UI when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
@@ -39,8 +47,12 @@ function initializeUI(): void {
   // Wire up buttons
   setupButtons();
 
-  // Initial render
-  renderWelcome();
+  // If deployed from town, auto-start the run
+  if (activeAgentId) {
+    startNewRun();
+  } else {
+    renderWelcome();
+  }
 }
 
 function setupButtons(): void {
@@ -248,6 +260,20 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
 function renderFinish(runResult: any): void {
   if (!terminalRenderer) return;
 
+  // Update town state with run results
+  if (activeAgentId) {
+    const townState = loadTownState();
+    recordRunResult(townState, activeAgentId, {
+      seed: runResult.seed,
+      floorsReached: runResult.floorsReached,
+      turnsElapsed: runResult.turnsElapsed,
+      monstersKilled: runResult.monstersKilled,
+      goldCollected: runResult.goldCollected || 0,
+      causeOfDeath: runResult.causeOfDeath,
+      timestamp: Date.now(),
+    });
+  }
+
   const summary = [
     '',
     '═══════════════════════════════════════════════════════════════════',
@@ -258,8 +284,12 @@ function renderFinish(runResult: any): void {
     `Floors Reached: ${runResult.floorsReached}`,
     `Turns Elapsed: ${runResult.turnsElapsed}`,
     `Monsters Killed: ${runResult.monstersKilled}`,
+    `Gold Collected: ${runResult.goldCollected || 0}`,
     '',
-    'Click "Start Run" to begin a new adventure.',
+    activeAgentId
+      ? 'Your agent has been returned to town.'
+      : '',
+    'Click "Start Run" for another go, or return to Town.',
     '',
   ];
 
