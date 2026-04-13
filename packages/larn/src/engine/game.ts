@@ -11,7 +11,7 @@ import { moveMonsters } from './monster-ai.js';
 import { tickStatusEffects } from './status.js';
 import { hitMonster, hitPlayer } from './combat.js';
 import { awardXP, recalcStats } from './progression.js';
-import { pickupItem, equipItem, usePotion, useScroll } from './items-engine.js';
+import { pickupItem, equipItem, usePotion, useScroll, getItemName } from './items-engine.js';
 import { interactWithObject } from './objects-engine.js';
 import { UpgradeBonuses, applyUpgradeBonuses, applyWatchtowerReveal } from './upgrade-effects.js';
 
@@ -364,6 +364,20 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
       const pickupEvents = pickupItem(state);
       events.push(...pickupEvents);
       return `pickup item`;
+    }
+
+    case 'drop': {
+      const slot = action.inventorySlot;
+      const item = state.player.inventory[slot];
+      if (item) {
+        const name = getItemName(item.type, item.enchantment);
+        // Drop item on the ground (replace whatever's there)
+        const cell = level.cells[state.player.x][state.player.y];
+        cell.item = item;
+        state.player.inventory[slot] = null;
+        events.push(`Dropped ${name} to make room`);
+      }
+      return `drop item`;
     }
 
     case 'equip': {

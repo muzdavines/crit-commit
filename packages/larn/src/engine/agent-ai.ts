@@ -19,6 +19,7 @@ export type AgentAction =
   | { type: 'quaff'; inventorySlot: number }
   | { type: 'read'; inventorySlot: number }
   | { type: 'pickup' }
+  | { type: 'drop'; inventorySlot: number }
   | { type: 'equip'; inventorySlot: number }
   | { type: 'descend' }
   | { type: 'ascend' }
@@ -65,9 +66,28 @@ export function agentDecideAction(state: GameState): AgentAction {
   // TIER 3: LOOT - pick up items
   const currentCell = level.cells[state.player.x][state.player.y];
   if (currentCell.item) {
-    const utility = evaluateItemUtility(currentCell.item, state.player);
-    if (utility > 0) {
-      return { type: 'pickup' };
+    const itemType = currentCell.item.type;
+    const isAutoCollect = itemType === ObjectType.OGOLDPILE || itemType === ObjectType.OMAXGOLD ||
+      itemType === ObjectType.OKGOLD || itemType === ObjectType.ODGOLD ||
+      itemType === ObjectType.ODIAMOND || itemType === ObjectType.ORUBY ||
+      itemType === ObjectType.OEMERALD || itemType === ObjectType.OSAPPHIRE;
+    const hasSpace = state.player.inventory.some(slot => !slot);
+    const groundUtility = evaluateItemUtility(currentCell.item, state.player);
+
+    if (isAutoCollect || hasSpace) {
+      if (groundUtility > 0) {
+        return { type: 'pickup' };
+      }
+    } else if (groundUtility > 0) {
+      // Inventory full — drop our least valuable item if the ground item is better
+      const worstSlot = findLeastValuableSlot(state.player);
+      if (worstSlot !== null) {
+        const worstItem = state.player.inventory[worstSlot];
+        const worstUtility = worstItem ? evaluateItemUtility(worstItem, state.player) : 0;
+        if (groundUtility > worstUtility) {
+          return { type: 'drop', inventorySlot: worstSlot };
+        }
+      }
     }
   }
 
@@ -92,8 +112,9 @@ export function agentDecideAction(state: GameState): AgentAction {
   }
 
   // TIER 6: NAVIGATION
-  // First, go grab nearby visible loot
-  const lootTarget = findNearestLoot(level, state.player.x, state.player.y);
+  // First, go grab nearby visible loot (only if we have space)
+  const hasInvSpace = state.player.inventory.some(slot => !slot);
+  const lootTarget = hasInvSpace ? findNearestLoot(level, state.player.x, state.player.y) : null;
   if (lootTarget) {
     const path = findPathTo(level, state.player.x, state.player.y, lootTarget.x, lootTarget.y);
     if (path.length > 1) {
@@ -721,5 +742,28 @@ function isRing(type: ObjectType): boolean {
     type === ObjectType.ORINGOFEXTRA ||
     type === ObjectType.ORING
   );
+}
+
+/**
+ * Find the inventory slot with the least valuable item.
+ * Skips potions/scrolls (consumables are always useful).
+ * Prefers dropping weaker weapons/armor we've outgrown.
+ */
+function findLeastValuableSlot(player: any): number | null {
+  let worstSlot: number | null = null;
+  let worstScore = Infinity;
+
+  for (let i = 0; i < player.inventory.length; i++) {
+    const item = player.inventory[i];
+    if (!item) continue;
+
+    const score = evaluateItemUtility(item, player);
+    if (score < worstScore) {
+      worstScore = score;
+      worstSlot = i;
+    }
+  }
+
+  return worstSlot;
 }
 
