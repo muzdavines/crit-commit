@@ -13,6 +13,7 @@ import { hitMonster, hitPlayer } from './combat.js';
 import { awardXP, recalcStats } from './progression.js';
 import { pickupItem, equipItem, usePotion, useScroll } from './items-engine.js';
 import { interactWithObject } from './objects-engine.js';
+import { UpgradeBonuses, applyUpgradeBonuses, applyWatchtowerReveal } from './upgrade-effects.js';
 
 const MAX_TURNS = 30000;
 
@@ -20,6 +21,8 @@ const MAX_TURNS = 30000;
 export interface RunGameOptions {
   /** Store full map snapshots and player state each turn (needed for playback, costs memory) */
   storeSnapshots?: boolean;
+  /** Village upgrade bonuses to apply at run start */
+  upgradeBonuses?: UpgradeBonuses;
 }
 
 /**
@@ -78,15 +81,27 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
   recalcStats(state.player);
 
   const storeSnapshots = options?.storeSnapshots ?? false;
+  const upgradeBonuses = options?.upgradeBonuses;
 
   // Game loop
   const log: TurnLogEntry[] = [];
+  const upgradeEvents: string[] = [];
   let causeOfDeath = 'unknown';
+
+  // Apply village upgrade bonuses before the run starts
+  if (upgradeBonuses) {
+    const events = applyUpgradeBonuses(state.player, upgradeBonuses, rng);
+    upgradeEvents.push(...events);
+    recalcStats(state.player); // Recalc after equipment bonuses
+  }
 
   // Reveal cells around the player's starting position
   {
     const startLevel = state.levels[state.player.currentLevel];
-    if (startLevel) revealAroundPlayer(startLevel, state.player.x, state.player.y);
+    if (startLevel) {
+      const revealRadius = upgradeBonuses?.revealRadius ?? 3;
+      applyWatchtowerReveal(startLevel, state.player.x, state.player.y, revealRadius);
+    }
   }
 
   while (state.turnCount < MAX_TURNS && state.player.hp > 0) {
@@ -98,6 +113,11 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
     const initialHP = state.player.hp;
     const initialPos = { x: state.player.x, y: state.player.y };
     const turnEvents: string[] = [];
+
+    // Inject upgrade events into the first turn's log
+    if (state.turnCount === 1 && upgradeEvents.length > 0) {
+      turnEvents.push(...upgradeEvents);
+    }
 
     // Agent decides action
     const action = agentDecideAction(state);

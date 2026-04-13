@@ -12,6 +12,7 @@ import { PlaybackController } from '../runner/playback.js';
 import { TerminalRenderer } from './terminal.js';
 import { loadTownState, saveTownState, recordRunResult } from './town/town-state.js';
 import { AgentStatus } from '../engine/types.js';
+import { computeUpgradeBonuses, UpgradeBonuses } from '../engine/upgrade-effects.js';
 
 // Global state
 let playbackController: PlaybackController | null = null;
@@ -22,10 +23,15 @@ let currentSeed = Math.floor(Math.random() * 1000000);
 let currentSpeed = 500; // ms per turn
 let lastMapSnapshot: any[][] | null = null; // cache last known map snapshot
 let activeAgentId: string | null = null; // agent from town, if any
+let activeBonuses: UpgradeBonuses | undefined; // village upgrade bonuses
 
-// Check URL for agent parameter
+// Check URL for agent parameter and load upgrade bonuses
 const urlParams = new URLSearchParams(window.location.search);
 activeAgentId = urlParams.get('agent');
+if (activeAgentId) {
+  const townState = loadTownState();
+  activeBonuses = computeUpgradeBonuses(townState.upgrades);
+}
 
 // Initialize UI when DOM is ready
 document.addEventListener('DOMContentLoaded', () => {
@@ -104,7 +110,10 @@ function startNewRun(): void {
 
   // Run the game simulation
   console.log(`Starting run with seed ${currentSeed}...`);
-  const runResult = runGame(currentSeed, { storeSnapshots: true });
+  const runResult = runGame(currentSeed, {
+    storeSnapshots: true,
+    upgradeBonuses: activeBonuses,
+  });
 
   // Create playback controller
   playbackController = new PlaybackController(runResult);
@@ -263,15 +272,20 @@ function renderFinish(runResult: any): void {
   // Update town state with run results
   if (activeAgentId) {
     const townState = loadTownState();
+    const goldMultiplier = activeBonuses?.goldMultiplier ?? 1;
+    const rawGold = runResult.goldCollected || 0;
+    const finalGold = Math.floor(rawGold * goldMultiplier);
     recordRunResult(townState, activeAgentId, {
       seed: runResult.seed,
       floorsReached: runResult.floorsReached,
       turnsElapsed: runResult.turnsElapsed,
       monstersKilled: runResult.monstersKilled,
-      goldCollected: runResult.goldCollected || 0,
+      goldCollected: finalGold,
       causeOfDeath: runResult.causeOfDeath,
       timestamp: Date.now(),
     });
+    // Update displayed gold with multiplier
+    runResult.goldCollected = finalGold;
   }
 
   const summary = [
