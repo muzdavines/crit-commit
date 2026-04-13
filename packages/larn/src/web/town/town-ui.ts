@@ -191,6 +191,7 @@ export class TownUI {
       if (agent && agent.status === AgentStatus.IDLE) {
         // Navigate to dungeon with this agent selected
         agent.status = AgentStatus.IN_DUNGEON;
+        agent.lastRunTime = Date.now();
         saveTownState(this.state);
         // In a real integration, this would launch the dungeon auto-sim
         window.location.href = `index.html?agent=${agent.id}`;
@@ -301,6 +302,7 @@ export class TownUI {
     if (idx >= 0 && idx < idleAgents.length) {
       const agent = idleAgents[idx];
       agent.status = AgentStatus.IN_DUNGEON;
+      agent.lastRunTime = Date.now();
       saveTownState(this.state);
       window.location.href = `index.html?agent=${agent.id}`;
     }

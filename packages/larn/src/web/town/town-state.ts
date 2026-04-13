@@ -233,8 +233,11 @@ export function loadTownState(): TownState {
           agent.status = AgentStatus.IDLE;
         }
       } else if (agent.status === AgentStatus.IN_DUNGEON) {
-        // If stuck in dungeon for more than 5 minutes, assume crash/refresh
-        if (agent.lastRunTime > 0 && now - agent.lastRunTime > 300_000) {
+        // If not currently on the dungeon page, they're stuck — reset them.
+        // Check: are we on the dungeon page with this agent?
+        const onDungeonPage = typeof window !== 'undefined'
+          && window.location.search.includes(`agent=${agent.id}`);
+        if (!onDungeonPage) {
           agent.status = AgentStatus.IDLE;
         }
       }
