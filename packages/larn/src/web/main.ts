@@ -139,6 +139,9 @@ function addSidebarEvent(text: string, turnNum: number): void {
   } else if (text.startsWith('[FLOOR]')) {
     cssClass = 'event-floor';
     displayText = '🏚 ' + text.slice(8);
+  } else if (text.startsWith('[USE]')) {
+    cssClass = 'event-use';
+    displayText = '✨ ' + text.slice(6);
   } else {
     return; // Only show tagged events
   }

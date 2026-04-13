@@ -472,7 +472,7 @@ describe('Progression', () => {
     const events = awardXP(player, 10, new RNG(999));
 
     expect(player.level).toBeGreaterThan(1);
-    expect(events.some(e => e.includes('LEVEL UP'))).toBe(true);
+    expect(events.some(e => e.includes('Level up'))).toBe(true);
   });
 
   it('awardXP: increases HP on level-up', () => {

@@ -7,6 +7,7 @@
 import { RNG } from './rng.js';
 import { GameState, Level, MonsterInstance, Position, MAXX, MAXY, SpellId, EquipSlot, ObjectType } from './types.js';
 import { buildProximityMap } from './monster-ai.js';
+import { isPotionHealing, isPotionBeneficial, isScrollBeneficial } from './items-engine.js';
 
 /**
  * Action taken by the AI agent
@@ -77,6 +78,10 @@ export function agentDecideAction(state: GameState): AgentAction {
       return { type: 'equip', inventorySlot: i };
     }
   }
+
+  // TIER 4.5: USE BUFF POTIONS/SCROLLS - use beneficial items proactively
+  const buffAction = getBestBuffAction(state);
+  if (buffAction) return buffAction;
 
   // TIER 5: OBJECT INTERACTION
   if (currentCell.object !== ObjectType.OFLOOR && currentCell.object !== ObjectType.OWALL) {
@@ -312,7 +317,7 @@ function shouldEquipItem(item: { type: ObjectType; enchantment: number }, player
 
 /**
  * Get the best healing action available
- * Priority: quaff healing potion > cast healing spell
+ * Priority: instant healing potion > regular healing potion > heroism potion > healing spell
  */
 function getBestHealAction(state: GameState): AgentAction | null {
   const player = state.player;
@@ -322,17 +327,72 @@ function getBestHealAction(state: GameState): AgentAction | null {
     return null;
   }
 
-  // Look for healing potion in inventory
-  for (let i = 0; i < player.inventory.length; i++) {
-    const item = player.inventory[i];
-    if (item && isHealingPotion(item.type)) {
-      return { type: 'quaff', inventorySlot: i };
+  // Look for healing potions in inventory (prioritize by type)
+  // 20 = instant healing (full HP), 1 = healing (partial), 15 = heroism (+30 HP + buff)
+  const healPriority = player.hp < player.hpMax * 0.25 ? [20, 1, 15] : [1, 15, 20];
+  for (const potionIdx of healPriority) {
+    for (let i = 0; i < player.inventory.length; i++) {
+      const item = player.inventory[i];
+      if (item && item.type === ObjectType.OPOTION && (item.enchantment || 0) === potionIdx) {
+        return { type: 'quaff', inventorySlot: i };
+      }
     }
   }
 
   // Try to cast healing spell
   if (player.spellKnowledge[SpellId.HEALING] && player.spells >= 10) {
     return { type: 'cast', spellId: SpellId.HEALING };
+  }
+
+  return null;
+}
+
+/**
+ * Get the best buff action available (potions/scrolls to use proactively)
+ * Only used when not in immediate danger but could use a boost.
+ */
+function getBestBuffAction(state: GameState): AgentAction | null {
+  const player = state.player;
+
+  // Use buff potions: giant strength(17), heroism(15), fire resistance(18)
+  // Only if not already buffed
+  const buffPotions: { idx: number; check: () => boolean }[] = [
+    { idx: 17, check: () => player.giantStr <= 0 },       // giant strength
+    { idx: 15, check: () => player.heroism <= 0 },          // heroism
+    { idx: 18, check: () => player.fireResistance <= 0 },   // fire resistance
+    { idx: 5, check: () => player.strength < 18 },          // strength
+    { idx: 16, check: () => player.constitution < 18 },     // sturdiness
+    { idx: 4, check: () => player.wisdom < 18 },            // wisdom
+    { idx: 8, check: () => player.intelligence < 18 },      // learning
+    { idx: 3, check: () => true },                           // increase ability
+    { idx: 6, check: () => player.charisma < 18 },          // charisma
+    { idx: 2, check: () => true },                           // raise level
+  ];
+
+  for (const { idx, check } of buffPotions) {
+    if (!check()) continue;
+    for (let i = 0; i < player.inventory.length; i++) {
+      const item = player.inventory[i];
+      if (item && item.type === ObjectType.OPOTION && (item.enchantment || 0) === idx) {
+        return { type: 'quaff', inventorySlot: i };
+      }
+    }
+  }
+
+  // Use beneficial scrolls
+  // Enchant weapon(1) and enchant armor(0) first, then mapping(15), then others
+  const scrollPriority = [1, 0, 15, 9, 14, 12, 13, 18, 23, 16, 20];
+  for (const scrollIdx of scrollPriority) {
+    // Skip enchant weapon if no weapon, enchant armor if no armor
+    if (scrollIdx === 1 && !player.weapon) continue;
+    if (scrollIdx === 0 && !player.armor) continue;
+
+    for (let i = 0; i < player.inventory.length; i++) {
+      const item = player.inventory[i];
+      if (item && item.type === ObjectType.OSCROLL && (item.enchantment || 0) === scrollIdx) {
+        return { type: 'read', inventorySlot: i };
+      }
+    }
   }
 
   return null;
@@ -663,11 +723,3 @@ function isRing(type: ObjectType): boolean {
   );
 }
 
-/**
- * Check if item is a healing potion
- */
-function isHealingPotion(type: ObjectType): boolean {
-  // In the full game, potion type is stored in objectArg
-  // For now, we assume OPOTION is the type and check any potion
-  return type === ObjectType.OPOTION;
-}
