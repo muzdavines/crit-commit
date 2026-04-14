@@ -4,14 +4,17 @@
  * This is the "state machine" that drives the BBS town interface.
  */
 
-import { TownState, AgentStatus, UpgradeId } from '../../engine/types.js';
-import { loadTownState, saveTownState, resetTownState, purchaseUpgrade, buyShopItem } from './town-state.js';
+import { TownState, AgentStatus, UpgradeId, ObjectType } from '../../engine/types.js';
+import { loadTownState, saveTownState, resetTownState, purchaseUpgrade, buyShopItem, fetchTownState } from './town-state.js';
 import { renderTownHub } from './screens/town-hub.js';
 import { renderAgentList, renderAgentDetail } from './screens/manage-agents.js';
-import { renderShop } from './screens/shop.js';
+import { renderShop, categorize } from './screens/shop.js';
 import { renderTavern } from './screens/tavern.js';
 import { renderHallOfRecords } from './screens/hall-of-records.js';
 import { renderVillageUpgrades } from './screens/village-upgrades.js';
+import { renderEncounter, renderEncounterOutcome } from './screens/encounter.js';
+import { renderJournal, JournalTab } from './screens/journal.js';
+import { resolveEncounter, applyOutcome, appendEncounterLog } from './encounter-engine.js';
 import { span } from './ansi-builder.js';
 
 // ============================================================================
@@ -22,12 +25,15 @@ type Screen =
   | { id: 'hub' }
   | { id: 'agents' }
   | { id: 'agent-detail'; agentIndex: number }
-  | { id: 'shop'; category: 'weapons' | 'armor' | 'potions' | 'scrolls' | 'rings' | 'misc' }
+  | { id: 'shop'; category: 'weapons' | 'armor' | 'potions' | 'scrolls' | 'rings' | 'misc'; agentIndex: number }
   | { id: 'tavern' }
   | { id: 'records'; tab: 'leaderboards' | 'history' | 'deaths' }
   | { id: 'upgrades' }
   | { id: 'dungeon-select' }
-  | { id: 'confirm-reset' };
+  | { id: 'confirm-reset' }
+  | { id: 'encounter'; agentIndex: number }
+  | { id: 'encounter-outcome'; agentIndex: number; outcomeText: string; rewards: string[] }
+  | { id: 'journal'; agentIndex: number; tab: JournalTab; talePage: number };
 
 export class TownUI {
   private state: TownState;
@@ -35,11 +41,19 @@ export class TownUI {
   private terminal: HTMLElement;
   private messageTimeout: any = null;
 
-  constructor(terminalEl: HTMLElement) {
+  constructor(terminalEl: HTMLElement, state: TownState) {
     this.terminal = terminalEl;
-    this.state = loadTownState();
+    this.state = state;
     this.render();
     this.bindInput();
+  }
+
+  /**
+   * Async factory — fetches state from server before constructing.
+   */
+  static async create(terminalEl: HTMLElement): Promise<TownUI> {
+    const state = await fetchTownState();
+    return new TownUI(terminalEl, state);
   }
 
   // ============================================================================
@@ -60,7 +74,7 @@ export class TownUI {
         lines = renderAgentDetail(this.state, this.screen.agentIndex);
         break;
       case 'shop':
-        lines = renderShop(this.state, this.screen.category);
+        lines = renderShop(this.state, this.screen.category, this.screen.agentIndex);
         break;
       case 'tavern':
         lines = renderTavern(this.state);
@@ -76,6 +90,23 @@ export class TownUI {
         break;
       case 'confirm-reset':
         lines = this.renderConfirmReset();
+        break;
+      case 'encounter':
+        lines = renderEncounter(this.state, this.screen.agentIndex);
+        break;
+      case 'encounter-outcome':
+        lines = renderEncounterOutcome(
+          this.state.agents[this.screen.agentIndex],
+          this.screen.outcomeText,
+          this.screen.rewards,
+        );
+        break;
+      case 'journal':
+        lines = renderJournal(
+          this.state.agents[this.screen.agentIndex],
+          this.screen.tab,
+          this.screen.talePage,
+        );
         break;
       default:
         lines = [span('  Unknown screen', 'red')];
@@ -135,6 +166,17 @@ export class TownUI {
       case 'confirm-reset':
         this.handleConfirmResetInput(key);
         break;
+      case 'encounter':
+        this.handleEncounterInput(key);
+        break;
+      case 'journal':
+        this.handleJournalInput(key);
+        break;
+      case 'encounter-outcome':
+        // Any key returns to agent detail
+        this.screen = { id: 'agent-detail', agentIndex: (this.screen as any).agentIndex };
+        this.render();
+        break;
     }
   }
 
@@ -144,7 +186,7 @@ export class TownUI {
         this.screen = { id: 'agents' };
         break;
       case '2':
-        this.screen = { id: 'shop', category: 'weapons' };
+        this.screen = { id: 'shop', category: 'weapons', agentIndex: 0 };
         break;
       case '3':
         this.screen = { id: 'tavern' };
@@ -181,13 +223,56 @@ export class TownUI {
   }
 
   private handleAgentDetailInput(key: string): void {
+    const agentIndex = (this.screen as any).agentIndex as number;
     if (key === 'B') {
       this.screen = { id: 'agents' };
       this.render();
       return;
     }
+    if (key === 'T') {
+      // View pending story encounter
+      const agent = this.state.agents[agentIndex];
+      if (agent?.pendingEncounter) {
+        this.screen = { id: 'encounter', agentIndex };
+        this.render();
+      } else {
+        this.showMessage('No tale to tell right now.', 'dark' as any);
+      }
+      return;
+    }
+    if (key === 'J') {
+      // Open journal for this agent
+      this.screen = { id: 'journal', agentIndex, tab: 'people', talePage: 0 };
+      this.render();
+      return;
+    }
+    if (key === 'E') {
+      // Go to shop with this agent pre-selected
+      this.screen = { id: 'shop', category: 'weapons', agentIndex };
+      this.render();
+      return;
+    }
+    // Equip item from inventory (a-z keys)
+    const invIdx = key.length === 1 ? key.toLowerCase().charCodeAt(0) - 97 : -1;
+    if (invIdx >= 0 && invIdx < 26) {
+      const agent = this.state.agents[agentIndex];
+      if (!agent) return;
+      const item = agent.inventory[invIdx];
+      if (!item) {
+        this.showMessage('No item in that slot.', 'red');
+        return;
+      }
+      const result = this.equipItem(agent, invIdx);
+      if (result) {
+        this.showMessage(result, 'red');
+      } else {
+        saveTownState(this.state);
+        this.render();
+      }
+      return;
+    }
     if (key === 'S') {
-      const agent = this.state.agents[(this.screen as any).agentIndex];
+      const agent = this.state.agents[agentIndex];
       if (agent && agent.status === AgentStatus.IDLE) {
         // Navigate to dungeon with this agent selected
         agent.status = AgentStatus.IN_DUNGEON;
@@ -199,6 +284,43 @@ export class TownUI {
       }
       this.showMessage('Agent is not available!', 'red');
     }
+  }
+
+  /** Equip an inventory item into the appropriate equipment slot. Returns error string or null on success. */
+  private equipItem(agent: TownState['agents'][0], invIdx: number): string | null {
+    const item = agent.inventory[invIdx];
+    if (!item) return 'No item in that slot';
+
+    const weapons = [ObjectType.ODAGGER, ObjectType.OSPEAR, ObjectType.OBATTLEAXE,
+      ObjectType.OLONGSWORD, ObjectType.O2SWORD, ObjectType.OSWORD,
+      ObjectType.OSWORDofSLASHING, ObjectType.OHAMMER, ObjectType.OLANCE];
+    const armors = [ObjectType.OLEATHER, ObjectType.OSTUDLEATHER, ObjectType.ORING,
+      ObjectType.OCHAIN, ObjectType.OSPLINT, ObjectType.OPLATE,
+      ObjectType.OPLATEARMOR, ObjectType.OSSPLATE, ObjectType.OELVENCHAIN];
+    const shields = [ObjectType.OSHIELD];
+    const rings = [ObjectType.OPROTRING, ObjectType.OSTRRING, ObjectType.ODEXRING,
+      ObjectType.OCLEVERRING, ObjectType.OENERGYRING, ObjectType.ODAMRING,
+      ObjectType.OREGENRING, ObjectType.ORINGOFEXTRA];
+
+    let slot: 'weapon' | 'armor' | 'shield' | 'ring' | null = null;
+    if (weapons.includes(item.type)) slot = 'weapon';
+    else if (armors.includes(item.type)) slot = 'armor';
+    else if (shields.includes(item.type)) slot = 'shield';
+    else if (rings.includes(item.type)) slot = 'ring';
+
+    if (!slot) return 'This item cannot be equipped';
+
+    // Swap: put currently equipped item back into inventory
+    const oldEquip = agent.equipment[slot];
+    agent.equipment[slot] = { type: item.type, enchantment: item.enchantment || 0 };
+    if (oldEquip) {
+      agent.inventory[invIdx] = { type: oldEquip.type, enchantment: oldEquip.enchantment };
+      this.showMessage(`Swapped — old gear moved to inventory.`, 'yellow');
+    } else {
+      agent.inventory[invIdx] = null as any;
+      this.showMessage(`Equipped!`, 'green');
+    }
+    return null;
   }
 
   private handleShopInput(key: string): void {
@@ -213,24 +335,52 @@ export class TownUI {
       'S': 'scrolls', 'R': 'rings', 'M': 'misc',
     };
     if (catMap[key]) {
-      this.screen = { id: 'shop', category: catMap[key] };
+      this.screen = { id: 'shop', category: catMap[key], agentIndex: (this.screen as any).agentIndex || 0 };
       this.render();
       return;
     }
-    // Item purchase (1-9)
-    const idx = parseInt(key) - 1;
-    if (idx >= 0 && idx < 9) {
-      // Find the first idle agent to buy for
-      const idleAgent = this.state.agents.find(a => a.status === AgentStatus.IDLE);
-      if (!idleAgent) {
-        this.showMessage('No idle agent to equip!', 'red');
+    // Agent cycling with < > or Tab
+    const shopScreen = this.screen as { id: 'shop'; category: any; agentIndex: number };
+    if (key === 'TAB' || key === '>' || key === '.') {
+      const agents = this.state.agents;
+      if (agents.length > 0) {
+        shopScreen.agentIndex = (shopScreen.agentIndex + 1) % agents.length;
+        this.showMessage(`Selected: ${agents[shopScreen.agentIndex].name}`, 'yellow');
+        this.render();
+      }
+      return;
+    }
+    if (key === '<' || key === ',') {
+      const agents = this.state.agents;
+      if (agents.length > 0) {
+        shopScreen.agentIndex = (shopScreen.agentIndex - 1 + agents.length) % agents.length;
+        this.showMessage(`Selected: ${agents[shopScreen.agentIndex].name}`, 'yellow');
+        this.render();
+      }
+      return;
+    }
+    // Item purchase (1-9) — map visual index to real shopInventory index
+    const visualIdx = parseInt(key) - 1;
+    if (visualIdx >= 0 && visualIdx < 9) {
+      const selectedAgent = this.state.agents[shopScreen.agentIndex];
+      if (!selectedAgent) {
+        this.showMessage('No agent selected!', 'red');
         return;
       }
-      const result = buyShopItem(this.state, idleAgent.id, idx);
+      // Rebuild the same filtered list the renderer uses, to get the real index
+      const filteredItems = this.state.shopInventory
+        .map((item, realIdx) => ({ ...item, realIdx }))
+        .filter(item => categorize(item.type) === shopScreen.category);
+      const target = filteredItems[visualIdx];
+      if (!target) {
+        this.showMessage('Invalid item number.', 'red');
+        return;
+      }
+      const result = buyShopItem(this.state, selectedAgent.id, target.realIdx);
       if (result) {
         this.showMessage(result, 'red');
       } else {
-        this.showMessage(`Purchased for ${idleAgent.name}!`, 'green');
+        this.showMessage(`Purchased for ${selectedAgent.name}!`, 'green');
         this.render();
       }
     }
@@ -254,6 +404,95 @@ export class TownUI {
       saveTownState(this.state);
       this.showMessage(`${idleAgent.name} assigned to: ${activeQuests[idx].title}`, 'green');
       this.render();
+    }
+  }
+
+  private handleEncounterInput(key: string): void {
+    const agentIndex = (this.screen as any).agentIndex as number;
+    if (key === 'B') {
+      this.screen = { id: 'agent-detail', agentIndex };
+      this.render();
+      return;
+    }
+    const choiceIdx = parseInt(key) - 1;
+    const agent = this.state.agents[agentIndex];
+    if (!agent?.pendingEncounter) return;
+
+    const encounter = agent.pendingEncounter;
+    if (choiceIdx >= 0 && choiceIdx < encounter.choices.length) {
+      const choice = encounter.choices[choiceIdx];
+
+      // Resolve the encounter
+      const { outcome, logEntry } = resolveEncounter(encounter, choice.id, agent);
+
+      // Apply mechanical effects
+      const treasury = { value: this.state.treasury };
+      applyOutcome(outcome, agent, treasury);
+      this.state.treasury = treasury.value;
+
+      // Log it
+      appendEncounterLog(agent, logEntry);
+
+      // Clear the pending encounter
+      agent.pendingEncounter = null;
+
+      // Build rewards list for display
+      const rewards: string[] = [];
+      if (outcome.xp) rewards.push(`+${outcome.xp} XP`);
+      if (outcome.gold && outcome.gold > 0) rewards.push(`+${outcome.gold} gold`);
+      if (outcome.gold && outcome.gold < 0) rewards.push(`${outcome.gold} gold`);
+      if (outcome.hpBonus) rewards.push(`+${outcome.hpBonus} max HP`);
+      if (outcome.manaBonus) rewards.push(`+${outcome.manaBonus} max Mana`);
+      if (outcome.statBonus) rewards.push(`+${outcome.statBonus.amount} ${outcome.statBonus.stat.toUpperCase()}`);
+      if (outcome.runModifier) rewards.push(`${outcome.runModifier.type === 'blessing' ? '✨' : '💀'} ${outcome.runModifier.name}: ${outcome.runModifier.description}`);
+      if (outcome.introduces) rewards.push(`Met: ${outcome.introduces}`);
+
+      saveTownState(this.state);
+
+      // Show outcome screen
+      this.screen = {
+        id: 'encounter-outcome',
+        agentIndex,
+        outcomeText: outcome.text,
+        rewards,
+      };
+      this.render();
+    }
+  }
+
+  private handleJournalInput(key: string): void {
+    const journalScreen = this.screen as { id: 'journal'; agentIndex: number; tab: JournalTab; talePage: number };
+    if (key === 'B') {
+      this.screen = { id: 'agent-detail', agentIndex: journalScreen.agentIndex };
+      this.render();
+      return;
+    }
+    if (key === '1') {
+      journalScreen.tab = 'people';
+      journalScreen.talePage = 0;
+      this.render();
+      return;
+    }
+    if (key === '2') {
+      journalScreen.tab = 'tales';
+      journalScreen.talePage = 0;
+      this.render();
+      return;
+    }
+    // Paging for tales tab
+    if (journalScreen.tab === 'tales') {
+      const agent = this.state.agents[journalScreen.agentIndex];
+      const maxPages = Math.max(1, Math.ceil((agent?.encounterLog?.length || 0) / 5));
+      if ((key === '>' || key === '.' || key === 'ARROWRIGHT') && journalScreen.talePage < maxPages - 1) {
+        journalScreen.talePage++;
+        this.render();
+        return;
+      }
+      if ((key === '<' || key === ',' || key === 'ARROWLEFT') && journalScreen.talePage > 0) {
+        journalScreen.talePage--;
+        this.render();
+        return;
+      }
     }
   }
 

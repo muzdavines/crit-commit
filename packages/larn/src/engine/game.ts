@@ -14,8 +14,31 @@ import { awardXP, recalcStats } from './progression.js';
 import { pickupItem, equipItem, usePotion, useScroll, getItemName } from './items-engine.js';
 import { interactWithObject } from './objects-engine.js';
 import { UpgradeBonuses, applyUpgradeBonuses, applyWatchtowerReveal } from './upgrade-effects.js';
+import { AgentBaseStats } from './types.js';
+import { castSpell, consumeSpellPoints } from './spells-engine.js';
+import { SPELLS } from '../data/spells.js';
 
-const MAX_TURNS = 30000;
+const MAX_TURNS = 15000;
+
+/** ASCII character used to render spell projectile / effect */
+function getSpellChar(spellId: number): string {
+  switch (spellId) {
+    case SpellId.MAGICMISSILE: return '*';
+    case SpellId.SONICSPEAR:   return '|';
+    case SpellId.FIREBALL:     return '#';
+    case SpellId.COLD:         return '~';
+    case SpellId.LIGHTNING:    return '!';
+    case SpellId.CLOUDKILL:    return '%';
+    case SpellId.DEHYDRATION:  return '~';
+    case SpellId.DRAINLIFE:    return '-';
+    case SpellId.FLOOD:        return '~';
+    case SpellId.FINGEROFHDEATH: return '>';
+    case SpellId.MAGICFIRE:    return '#';
+    case SpellId.PHANTASMALFORCES: return '?';
+    case SpellId.SPHEREOFANNIHILATION: return 'O';
+    default:                   return '*';
+  }
+}
 
 /** Options for runGame */
 export interface RunGameOptions {
@@ -23,6 +46,15 @@ export interface RunGameOptions {
   storeSnapshots?: boolean;
   /** Village upgrade bonuses to apply at run start */
   upgradeBonuses?: UpgradeBonuses;
+  /** Agent's persistent base stats (if provided, overrides default starting stats) */
+  agentBaseStats?: AgentBaseStats;
+  /** Agent's town equipment to carry into the dungeon */
+  agentEquipment?: {
+    weapon: import('./types.js').ItemInstance | null;
+    armor: import('./types.js').ItemInstance | null;
+    shield: import('./types.js').ItemInstance | null;
+    ring: import('./types.js').ItemInstance | null;
+  };
 }
 
 /**
@@ -33,13 +65,15 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
   resetInteractionTracking();
 
   // Initialize game state
+  const baseStats = options?.agentBaseStats;
   const state: GameState = {
     seed,
     levels: generateAllLevels(rng) as (Level | null)[],
-    player: createInitialPlayer(),
+    player: createInitialPlayer(baseStats, options?.agentEquipment),
     turnCount: 0,
     rng,
     spheres: [],
+    killCount: 0,
   };
 
   // Place player at entrance on level 1
@@ -123,7 +157,7 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
     const action = agentDecideAction(state);
 
     // Execute action
-    const actionStr = executeAction(state, action, rng, turnEvents);
+    const actionResult = executeAction(state, action, rng, turnEvents);
 
     // Reveal cells around the player after movement
     revealAroundPlayer(level, state.player.x, state.player.y);
@@ -150,14 +184,18 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
       playerMana: state.player.spells,
       playerLevel: state.player.level,
       currentFloor: state.player.currentLevel,
-      action: actionStr,
+      action: actionResult.description,
       events: turnEvents,
     };
 
+    // Attach spell visual effect if present
+    if (actionResult.spellEffect) {
+      (logEntry as any).spellEffect = actionResult.spellEffect;
+    }
+
     if (storeSnapshots) {
-      // Store map snapshot every 3 turns to keep memory manageable
-      // (30k turns × 67×17 cells = too much for full-turn snapshots)
-      if (state.turnCount % 3 === 1 || state.turnCount === 1) {
+      // Store map snapshot every 5 turns to keep memory manageable
+      if (state.turnCount % 5 === 1 || state.turnCount === 1) {
         logEntry.mapSnapshot = copyMapSnapshot(level);
       }
       logEntry.playerState = {
@@ -210,7 +248,7 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
     seed,
     floorsReached: state.player.currentLevel,
     turnsElapsed: state.turnCount,
-    monstersKilled: 0, // Would track during game
+    monstersKilled: state.killCount,
     goldCollected: state.player.gold,
     lootCollected: state.player.inventory.filter(item => item !== null) as any[],
     causeOfDeath,
@@ -221,36 +259,49 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
 }
 
 /**
- * Create initial player state
+ * Create initial player state.
+ * If agentBaseStats is provided, uses those as the starting stats (from persistent agent).
+ * All in-run stat gains are temporary and will be reset when the run ends.
  */
-function createInitialPlayer(): PlayerState {
+function createInitialPlayer(agentBaseStats?: AgentBaseStats, agentEquipment?: RunGameOptions['agentEquipment']): PlayerState {
+  const bs = agentBaseStats;
+  const lvl = bs?.level ?? 1;
+  const eq = agentEquipment;
+
+  // Calculate AC/WC from equipment
+  let startAC = 0;
+  let startWC = 0;
+  if (eq?.armor) startAC += (eq.armor.enchantment || 0) + 2; // base armor + enchant
+  if (eq?.shield) startAC += (eq.shield.enchantment || 0) + 2;
+  if (eq?.weapon) startWC += (eq.weapon.enchantment || 0) + 4; // base weapon + enchant
+
   return {
     x: 0,
     y: 0,
     currentLevel: 1,
 
-    strength: 12,
-    intelligence: 12,
-    wisdom: 12,
-    constitution: 12,
-    dexterity: 12,
-    charisma: 12,
+    strength: bs?.strength ?? 12,
+    intelligence: bs?.intelligence ?? 12,
+    wisdom: bs?.wisdom ?? 12,
+    constitution: bs?.constitution ?? 12,
+    dexterity: bs?.dexterity ?? 12,
+    charisma: bs?.charisma ?? 12,
 
-    hp: 10,
-    hpMax: 10,
-    spells: 30,
-    spellsMax: 30,
+    hp: bs?.hp ?? 10,
+    hpMax: bs?.hpMax ?? 10,
+    spells: bs?.spells ?? 30,
+    spellsMax: bs?.spellsMax ?? 30,
 
-    experience: 0,
-    level: 1,
-    gold: 100,
+    experience: bs?.experience ?? 0,
+    level: lvl,
+    gold: 0, // agents earn gold during the run — no freebies
 
-    armorClass: 0, // Larn AC: lower = less protected, armor adds AC
-    weaponClass: 0,
+    armorClass: startAC,
+    weaponClass: startWC,
 
-    weapon: null,
-    armor: null,
-    shield: null,
+    weapon: eq?.weapon ?? null,
+    armor: eq?.armor ?? null,
+    shield: eq?.shield ?? null,
 
     inventory: Array(MAXINVEN).fill(null),
 
@@ -281,12 +332,30 @@ function createInitialPlayer(): PlayerState {
   };
 }
 
+/** Result of executing an action */
+interface ActionResult {
+  description: string;
+  spellEffect?: SpellVisualEffect;
+}
+
+/** Visual effect data for spell animations during playback */
+export interface SpellVisualEffect {
+  spellId: number;
+  spellName: string;
+  type: string; // 'damage' | 'buff' | 'heal' | 'utility'
+  casterPos: { x: number; y: number };
+  targetPos?: { x: number; y: number };
+  projectilePath?: Array<{ x: number; y: number }>;
+  damage?: number;
+  char: string; // ASCII character for projectile
+}
+
 /**
- * Execute an action and return description
+ * Execute an action and return description + optional spell visual effect
  */
-function executeAction(state: GameState, action: AgentAction, rng: RNG, events: string[]): string {
+function executeAction(state: GameState, action: AgentAction, rng: RNG, events: string[]): ActionResult {
   const level = state.levels[state.player.currentLevel];
-  if (!level) return 'wait';
+  if (!level) return { description: 'wait' };
 
   switch (action.type) {
     case 'move': {
@@ -308,10 +377,10 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
             events.push(...pickupEvents);
           }
 
-          return `move to (${newX}, ${newY})`;
+          return { description: `move to (${newX}, ${newY})` };
         }
       }
-      return 'move blocked';
+      return { description: 'move blocked' };
     }
 
     case 'attack': {
@@ -323,6 +392,7 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
 
         if (action.target.hp <= 0) {
           // Monster dies
+          state.killCount++;
           const xpGain = action.target.def.experience;
           const xpEvents = awardXP(state.player, xpGain, rng);
           events.push(...xpEvents);
@@ -336,35 +406,126 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
           // Summary event for the sidebar
           events.push(`[KILL] ${action.target.def.name} — ${xpGain} XP${goldDrop > 0 ? `, ${goldDrop} gold` : ''}`);
 
-          return `killed ${action.target.def.name}`;
+          return { description: `killed ${action.target.def.name}` };
         }
 
-        return `attack ${action.target.def.name} (${result.damage} dmg)`;
+        return { description: `attack ${action.target.def.name} (${result.damage} dmg)` };
       }
-      return `attack ${action.target.def.name} (missed)`;
+      return { description: `attack ${action.target.def.name} (missed)` };
     }
 
     case 'cast': {
-      state.player.spells = Math.max(0, state.player.spells - 10);
-      return `cast spell ${action.spellId}`;
+      const spellDef = SPELLS[action.spellId];
+      const manaCost = spellDef?.manaCost ?? 10;
+      consumeSpellPoints(state.player, manaCost);
+
+      const spellResult = castSpell(action.spellId, state.player, state.player.currentLevel, rng);
+      events.push(...spellResult.events);
+      const spellName = spellDef?.name ?? 'spell';
+
+      // Fizzled?
+      if (!spellResult.success) {
+        events.push(`[CAST] ${spellName} — fizzled! (${manaCost} mana wasted)`);
+        return { description: `cast ${spellName} (fizzled)` };
+      }
+
+      // Apply spell damage to targeted monster
+      if (spellResult.damage && action.targetX !== undefined && action.targetY !== undefined) {
+        const targetCell = level.cells[action.targetX]?.[action.targetY];
+        if (targetCell?.monster) {
+          const mon = targetCell.monster;
+          mon.hp -= spellResult.damage;
+
+          // Build projectile path for visual effects
+          const path: Array<{x: number; y: number}> = [];
+          const dx = action.targetX - state.player.x;
+          const dy = action.targetY - state.player.y;
+          const steps = Math.max(Math.abs(dx), Math.abs(dy));
+          if (steps > 0) {
+            for (let i = 1; i <= steps; i++) {
+              path.push({
+                x: state.player.x + Math.round((dx * i) / steps),
+                y: state.player.y + Math.round((dy * i) / steps),
+              });
+            }
+          }
+
+          const effect: SpellVisualEffect = {
+            spellId: action.spellId,
+            spellName,
+            type: spellDef?.type ?? 'damage',
+            casterPos: { x: state.player.x, y: state.player.y },
+            targetPos: { x: action.targetX, y: action.targetY },
+            projectilePath: path,
+            damage: spellResult.damage,
+            char: getSpellChar(action.spellId),
+          };
+
+          if (mon.hp <= 0) {
+            // Monster killed by spell
+            state.killCount++;
+            const xpGain = mon.def.experience;
+            const goldDrop = mon.def.gold > 0 ? rng.rnd(mon.def.gold) : 0;
+            const xpEvents = awardXP(state.player, xpGain, rng);
+            events.push(...xpEvents);
+            state.player.gold += goldDrop;
+            targetCell.monster = null;
+            events.push(`[CAST] ${spellName} → ${spellResult.damage} dmg → killed ${mon.def.name}`);
+            events.push(`[KILL] ${mon.def.name} — ${xpGain} XP${goldDrop > 0 ? `, ${goldDrop} gold` : ''}`);
+            return { description: `cast ${spellName} → killed ${mon.def.name}`, spellEffect: effect };
+          } else {
+            events.push(`[CAST] ${spellName} → ${spellResult.damage} dmg to ${mon.def.name}`);
+            return { description: `cast ${spellName} → ${spellResult.damage} dmg to ${mon.def.name}`, spellEffect: effect };
+          }
+        }
+      }
+
+      // Buff/heal/utility spells with visual flash on caster
+      if (spellResult.buffApplied) {
+        events.push(`[CAST] ${spellName} — ${spellResult.buffApplied}`);
+        const effect: SpellVisualEffect = {
+          spellId: action.spellId,
+          spellName,
+          type: spellDef?.type ?? 'buff',
+          casterPos: { x: state.player.x, y: state.player.y },
+          char: getSpellChar(action.spellId),
+        };
+        return { description: `cast ${spellName}`, spellEffect: effect };
+      }
+
+      if (spellResult.healAmount) {
+        events.push(`[CAST] ${spellName} — healed ${spellResult.healAmount} HP`);
+        const effect: SpellVisualEffect = {
+          spellId: action.spellId,
+          spellName,
+          type: 'heal',
+          casterPos: { x: state.player.x, y: state.player.y },
+          char: '+',
+        };
+        return { description: `cast ${spellName}`, spellEffect: effect };
+      }
+
+      // Generic successful cast (utility spells with no damage/buff/heal)
+      events.push(`[CAST] ${spellName}`);
+      return { description: `cast ${spellName}` };
     }
 
     case 'quaff': {
       const potionEvents = usePotion(state.player, action.inventorySlot, rng);
       events.push(...potionEvents);
-      return `quaff potion`;
+      return { description: 'quaff potion' };
     }
 
     case 'read': {
       const scrollEvents = useScroll(state.player, action.inventorySlot, level, rng);
       events.push(...scrollEvents);
-      return `read scroll`;
+      return { description: 'read scroll' };
     }
 
     case 'pickup': {
       const pickupEvents = pickupItem(state);
       events.push(...pickupEvents);
-      return `pickup item`;
+      return { description: 'pickup item' };
     }
 
     case 'drop': {
@@ -372,20 +533,35 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
       const item = state.player.inventory[slot];
       if (item) {
         const name = getItemName(item.type, item.enchantment);
-        // Drop item on the ground (replace whatever's there)
-        const cell = level.cells[state.player.x][state.player.y];
-        cell.item = item;
         state.player.inventory[slot] = null;
-        events.push(`Dropped ${name} to make room`);
+        // Item is destroyed, not placed on ground
+        events.push(`Discarded ${name}`);
       }
-      return `drop item`;
+      return { description: 'drop item' };
+    }
+
+    case 'swap': {
+      // Destroy inventory item, pick up ground item
+      const slot = action.inventorySlot;
+      const cell = level.cells[state.player.x][state.player.y];
+      const groundItem = cell.item;
+      const invItem = state.player.inventory[slot];
+      if (groundItem && invItem) {
+        const droppedName = getItemName(invItem.type, invItem.enchantment);
+        const pickedName = getItemName(groundItem.type, groundItem.enchantment);
+        state.player.inventory[slot] = groundItem;
+        cell.item = null; // ground item taken
+        // dropped item is destroyed (not left on ground)
+        events.push(`[LOOT] Discarded ${droppedName}, picked up ${pickedName}`);
+      }
+      return { description: 'swap item' };
     }
 
     case 'equip': {
       const equipEvents = equipItem(state.player, action.inventorySlot);
       events.push(...equipEvents);
       recalcStats(state.player);
-      return `equip item`;
+      return { description: 'equip item' };
     }
 
     case 'descend': {
@@ -401,13 +577,13 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
                 state.player.x = x;
                 state.player.y = y;
                 events.push(`[FLOOR] Descended to floor ${state.player.currentLevel}`);
-                return `descend to floor ${state.player.currentLevel}`;
+                return { description: `descend to floor ${state.player.currentLevel}` };
               }
             }
           }
         }
       }
-      return 'cannot descend';
+      return { description: 'cannot descend' };
     }
 
     case 'ascend': {
@@ -422,27 +598,27 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
                 state.player.x = x;
                 state.player.y = y;
                 events.push(`[FLOOR] Ascended to floor ${state.player.currentLevel}`);
-                return `ascend to floor ${state.player.currentLevel}`;
+                return { description: `ascend to floor ${state.player.currentLevel}` };
               }
             }
           }
         }
       }
-      return 'cannot ascend';
+      return { description: 'cannot ascend' };
     }
 
     case 'interact': {
       const interactEvents = interactWithObject(state, rng);
       events.push(...interactEvents);
-      return `interact with object`;
+      return { description: 'interact with object' };
     }
 
     case 'wait': {
-      return 'wait';
+      return { description: 'wait' };
     }
 
     default: {
-      return 'unknown action';
+      return { description: 'unknown action' };
     }
   }
 }

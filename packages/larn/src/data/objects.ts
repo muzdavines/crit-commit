@@ -139,6 +139,9 @@ export enum ObjectType {
 
   // Environment
   OPUDDLE = 93,
+
+  // Dungeon shrine
+  OSHRINE = 94,
 }
 
 // Object effect descriptions
@@ -992,6 +995,17 @@ export const OBJECTS: { [key in ObjectType]: ObjectDef } = {
     effect: "water on the floor",
     isPassable: true,
     isInteractive: false,
+  },
+
+  // Dungeon shrine
+  [ObjectType.OSHRINE]: {
+    type: ObjectType.OSHRINE,
+    name: "shrine",
+    description: "a glowing shrine of power",
+    effect: "grants temporary HP boost and stat increase",
+    isPassable: true,
+    isInteractive: true,
+    isSpecial: true,
   },
 };
 

@@ -51,6 +51,7 @@ export function renderAgentList(state: TownState): string[] {
     const statusColor = STATUS_COLORS[agent.status] as any;
     const statusLabel = STATUS_LABELS[agent.status];
 
+    const hasTale = !!agent.pendingEncounter;
     lines.push(boxRow(
       line(
         [pad(`  ${i + 1}`, 4), 'bright-yellow'],
@@ -60,7 +61,7 @@ export function renderAgentList(state: TownState): string[] {
         [pad(String(agent.runsCompleted), 6), 'white'],
         [pad(String(agent.monstersKilled), 7), 'red'],
         [pad(agent.totalGoldEarned.toLocaleString(), 8), 'bright-yellow'],
-        [pad(statusLabel, 13), statusColor],
+        [pad(hasTale ? '📖 ' + statusLabel : statusLabel, 13), hasTale ? 'bright-yellow' : statusColor],
       ), W, 'single',
     ));
   });
@@ -128,6 +129,10 @@ export function renderAgentDetail(state: TownState, agentIndex: number): string[
   const shieldName = agent.equipment.shield
     ? getItemName(agent.equipment.shield.type, agent.equipment.shield.enchantment)
     : '(none)';
+  const ringName = agent.equipment.ring
+    ? getItemName(agent.equipment.ring.type, agent.equipment.ring.enchantment)
+    + (agent.equipment.ring.enchantment ? ` +${agent.equipment.ring.enchantment}` : '')
+    : '(none)';
 
   lines.push(boxRow(line(
     ['  Weapon: ', 'gray'],
@@ -140,6 +145,10 @@ export function renderAgentDetail(state: TownState, agentIndex: number): string[
   lines.push(boxRow(line(
     ['  Shield: ', 'gray'],
     [shieldName, agent.equipment.shield ? 'bright-white' : 'dark', !!agent.equipment.shield],
+  ), W, 'double'));
+  lines.push(boxRow(line(
+    ['  Ring:   ', 'gray'],
+    [ringName, agent.equipment.ring ? 'bright-magenta' : 'dark', !!agent.equipment.ring],
   ), W, 'double'));
 
   // Inventory
@@ -185,7 +194,23 @@ export function renderAgentDetail(state: TownState, agentIndex: number): string[
   lines.push(boxBottom(W, 'double'));
   lines.push('');
 
-  lines.push(menuOption('E', 'Equip from Shop', 'Give this agent purchased gear'));
+  // Pending encounter notification
+  if (agent.pendingEncounter) {
+    lines.push(line(
+      ['  📖 ', 'bright-yellow'],
+      [agent.name, 'bright-cyan', true],
+      [' has a tale to tell!', 'bright-yellow'],
+    ));
+    lines.push('');
+  }
+
+  const hasInventoryItems = items.length > 0;
+  if (hasInventoryItems) {
+    lines.push(menuOption('a-z', 'Equip Item', 'Equip an inventory item (press its letter)'));
+  }
+  lines.push(menuOption('T', 'Tale', 'Hear this agent\'s story', !!agent.pendingEncounter));
+  lines.push(menuOption('J', 'Journal', 'Browse encounters & people met'));
+  lines.push(menuOption('E', 'Shop', 'Open shop for this agent'));
   lines.push(menuOption('S', 'Send to Dungeon', 'Deploy on a run', agent.status === AgentStatus.IDLE));
   lines.push(menuOption('B', 'Back', 'Return to agent list'));
   lines.push('');

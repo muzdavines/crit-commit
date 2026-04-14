@@ -10,7 +10,7 @@ import { renderHUD } from '../renderer/hud.js';
 import { EventLog } from '../renderer/log.js';
 import { PlaybackController } from '../runner/playback.js';
 import { TerminalRenderer } from './terminal.js';
-import { loadTownState, saveTownState, recordRunResult } from './town/town-state.js';
+import { loadTownState, saveTownState, recordRunResult, fetchTownState } from './town/town-state.js';
 import { AgentStatus } from '../engine/types.js';
 import { computeUpgradeBonuses, UpgradeBonuses } from '../engine/upgrade-effects.js';
 import { getItemName } from '../engine/items-engine.js';
@@ -28,16 +28,18 @@ let lastPlayerState: any = {}; // cache last known full player state
 let activeAgentId: string | null = null; // agent from town, if any
 let activeBonuses: UpgradeBonuses | undefined; // village upgrade bonuses
 
-// Check URL for agent parameter and load upgrade bonuses
+// Check URL for agent parameter
 const urlParams = new URLSearchParams(window.location.search);
 activeAgentId = urlParams.get('agent');
-if (activeAgentId) {
-  const townState = loadTownState();
-  activeBonuses = computeUpgradeBonuses(townState.upgrades);
-}
 
-// Initialize UI when DOM is ready
-document.addEventListener('DOMContentLoaded', () => {
+// Initialize UI when DOM is ready — async to fetch town state from server
+document.addEventListener('DOMContentLoaded', async () => {
+  // Fetch town state from server before anything else
+  if (activeAgentId) {
+    await fetchTownState();
+    const townState = loadTownState();
+    activeBonuses = computeUpgradeBonuses(townState.upgrades);
+  }
   initializeUI();
 });
 
@@ -215,11 +217,31 @@ function startNewRun(): void {
   const logEl = document.getElementById('event-log');
   if (logEl) logEl.innerHTML = '';
 
+  // Load agent base stats and equipment if deploying from town
+  let agentBaseStats: import('../engine/types.js').AgentBaseStats | undefined;
+  let agentEquipment: import('../engine/game.js').RunGameOptions['agentEquipment'];
+  if (activeAgentId) {
+    const townState = loadTownState();
+    const agent = townState.agents.find(a => a.id === activeAgentId);
+    if (agent?.baseStats) {
+      agentBaseStats = {
+        ...agent.baseStats,
+        level: agent.level,
+        experience: agent.experience,
+      };
+    }
+    if (agent?.equipment) {
+      agentEquipment = agent.equipment;
+    }
+  }
+
   // Run the game simulation
   console.log(`Starting run with seed ${currentSeed}...`);
   const runResult = runGame(currentSeed, {
     storeSnapshots: true,
     upgradeBonuses: activeBonuses,
+    agentBaseStats,
+    agentEquipment,
   });
 
   // Create playback controller
@@ -270,6 +292,9 @@ function addSidebarEvent(text: string, turnNum: number): void {
   } else if (text.startsWith('[USE]')) {
     cssClass = 'event-use';
     displayText = '✨ ' + text.slice(6);
+  } else if (text.startsWith('[CAST]')) {
+    cssClass = 'event-cast';
+    displayText = '🔮 ' + text.slice(7);
   } else {
     return; // Only show tagged events
   }
@@ -373,11 +398,111 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
     info.textContent = `Turn ${turnIndex + 1} / ${runResult.log.length} | Floor ${entry.currentFloor} | HP ${entry.playerHP}`;
   }
 
-  // Render frame
-  terminalRenderer.renderFrame(mapLines, hudLines, logLines);
+  // Check for spell visual effects — animate projectile before showing result
+  const effect = (entry as any).spellEffect;
+  if (effect && effect.projectilePath && effect.projectilePath.length > 0) {
+    animateSpellProjectile(mapLines, hudLines, logLines, effect, gameState.player);
+  } else if (effect && !effect.projectilePath) {
+    // Buff/heal flash — briefly highlight the caster position
+    animateSpellFlash(mapLines, hudLines, logLines, effect);
+  } else {
+    // Normal render — no spell effect
+    terminalRenderer.renderFrame(mapLines, hudLines, logLines);
+  }
 
   // Update inventory panel with current player state
   updateInventoryPanel(gameState.player);
+}
+
+/**
+ * Animate a spell projectile traveling from caster to target.
+ * Renders multiple frames with the projectile character overlaid on the map.
+ */
+function animateSpellProjectile(
+  baseMapLines: string[],
+  hudLines: string[],
+  logLines: string[],
+  effect: any,
+  _player: any
+): void {
+  if (!terminalRenderer) return;
+
+  const path: Array<{x: number; y: number}> = effect.projectilePath;
+  const char: string = effect.char || '*';
+  const FRAME_DELAY = 40; // ms per frame — fast but visible
+
+  // Show each projectile position as a frame
+  let frameIndex = 0;
+
+  function renderProjectileFrame() {
+    if (!terminalRenderer) return;
+
+    if (frameIndex < path.length) {
+      const pos = path[frameIndex];
+      // Clone map lines and overlay the projectile character
+      const animatedLines = baseMapLines.map((line, y) => {
+        if (y === pos.y && pos.x >= 0 && pos.x < line.length) {
+          return line.substring(0, pos.x) + char + line.substring(pos.x + 1);
+        }
+        return line;
+      });
+      terminalRenderer!.renderFrame(animatedLines, hudLines, logLines);
+      frameIndex++;
+      setTimeout(renderProjectileFrame, FRAME_DELAY);
+    } else {
+      // Final frame — show impact (brief flash of the char at target)
+      const target = path[path.length - 1];
+      if (target) {
+        const impactLines = baseMapLines.map((line, y) => {
+          if (y === target.y && target.x >= 0 && target.x < line.length) {
+            return line.substring(0, target.x) + '#' + line.substring(target.x + 1);
+          }
+          return line;
+        });
+        terminalRenderer!.renderFrame(impactLines, hudLines, logLines);
+        // After a brief pause, render the clean result
+        setTimeout(() => {
+          terminalRenderer!.renderFrame(baseMapLines, hudLines, logLines);
+        }, 80);
+      } else {
+        terminalRenderer!.renderFrame(baseMapLines, hudLines, logLines);
+      }
+    }
+  }
+
+  renderProjectileFrame();
+}
+
+/**
+ * Animate a brief flash on the caster for buff/heal spells.
+ */
+function animateSpellFlash(
+  baseMapLines: string[],
+  hudLines: string[],
+  logLines: string[],
+  effect: any
+): void {
+  if (!terminalRenderer) return;
+
+  const pos = effect.casterPos;
+  const char = effect.char || '+';
+
+  // Flash frame: overlay character at caster position
+  const flashLines = baseMapLines.map((line, y) => {
+    if (y === pos.y && pos.x >= 0 && pos.x < line.length) {
+      return line.substring(0, pos.x) + char + line.substring(pos.x + 1);
+    }
+    return line;
+  });
+
+  terminalRenderer.renderFrame(flashLines, hudLines, logLines);
+
+  // After a brief pause, show the normal map
+  setTimeout(() => {
+    if (terminalRenderer) {
+      terminalRenderer.renderFrame(baseMapLines, hudLines, logLines);
+    }
+  }, 120);
 }
 
 function renderFinish(runResult: any): void {

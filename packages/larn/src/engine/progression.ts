@@ -38,10 +38,12 @@ const LEVEL_THRESHOLDS = [
 /**
  * Award XP to the player
  *
- * Checks for level-up and applies stat increases:
- * - HP increases: +10 to +15 based on constitution
- * - Spell points increase: +2 to +8 based on intelligence
- * - Possible stat increases on major milestones
+ * XP accumulates for run scoring, but does NOT grant permanent levels.
+ * Levels are reserved for the Claude Code meta-game.
+ * Instead, XP thresholds grant temporary "surge" bonuses during the run:
+ * - HP surge: +5 to +10 maxHP (temporary, resets after run)
+ * - Mana surge: +2 to +5 maxMana
+ * These incentivize killing monsters without permanently leveling the agent.
  *
  * Returns array of event strings describing what happened
  */
@@ -50,71 +52,64 @@ export function awardXP(player: PlayerState, xp: number, rng: { rnd(max: number)
 
   if (xp <= 0) return events;
 
-  const oldLevel = player.level;
   const oldXP = player.experience;
 
   // Award experience
   player.experience += xp;
   events.push(`You gain ${xp} experience`);
 
-  // Check for level-ups
-  while (true) {
-    const nextLevelXP = getXPForLevel(player.level + 1);
-    if (player.experience >= nextLevelXP) {
-      player.level++;
-      levelUp(player, rng);
-      events.push(`[LEVEL] Level up! Now level ${player.level}`);
-    } else {
-      break;
-    }
+  // Check for XP surge thresholds — mirrors old level-up cadence
+  // First surge at 10 XP, then 20, 40, 80... (same as original level thresholds)
+  const oldSurges = countSurgesForXP(oldXP);
+  const newSurges = countSurgesForXP(player.experience);
+
+  for (let i = oldSurges; i < newSurges; i++) {
+    applyXPSurge(player, rng);
+    events.push(`[LEVEL] Power surge! Temporary HP and mana boost`);
   }
 
   return events;
 }
 
 /**
- * Process a level-up for the player
- *
- * Increases:
- * - HP: 10 + rnd(constitution/2)
- * - Spell points: 2 + rnd(intelligence/2)
- * - Possible stat increases
+ * Count how many surge thresholds a given XP total has crossed.
+ * Uses the same thresholds as the old level system: 10, 20, 40, 80, 160...
  */
-function levelUp(player: PlayerState, rng: { rnd(max: number): number }): void {
-  // Increase HP
-  const hpGain = 10 + rng.rnd(Math.floor(player.constitution / 2));
+function countSurgesForXP(xp: number): number {
+  let count = 0;
+  for (let i = 1; i < LEVEL_THRESHOLDS.length; i++) {  // Start at 1 to skip the 0 threshold
+    if (xp >= LEVEL_THRESHOLDS[i]) {
+      count++;
+    } else {
+      break;
+    }
+  }
+  // Beyond threshold table: keep doubling
+  if (count >= LEVEL_THRESHOLDS.length - 1) {
+    let threshold = LEVEL_THRESHOLDS[LEVEL_THRESHOLDS.length - 1] * 2;
+    while (xp >= threshold) {
+      count++;
+      threshold *= 2;
+    }
+  }
+  return count;
+}
+
+/**
+ * Apply a temporary power surge from accumulated XP.
+ * These bonuses are temporary — they reset when the run ends.
+ * ~5% maxHP gain per surge, +1-2 mana.
+ */
+function applyXPSurge(player: PlayerState, rng: { rnd(max: number): number }): void {
+  // HP surge: ~5% of current maxHP, minimum 1
+  const hpGain = Math.max(1, Math.floor(player.hpMax * 0.05)) + rng.rnd(2);
   player.hpMax += hpGain;
   player.hp = Math.min(player.hpMax, player.hp + hpGain);
 
-  // Increase spell points
-  const spGain = 2 + rng.rnd(Math.floor(player.intelligence / 2));
+  // Mana surge: +1-2
+  const spGain = 1 + rng.rnd(2);
   player.spellsMax += spGain;
   player.spells = Math.min(player.spellsMax, player.spells + spGain);
-
-  // On certain levels, increase a random stat (small chance)
-  if (player.level % 5 === 0 && rng.rnd(100) < 30) {
-    const statIndex = rng.rnd(6);
-    switch (statIndex) {
-      case 1:
-        player.strength = Math.min(18, player.strength + 1);
-        break;
-      case 2:
-        player.intelligence = Math.min(18, player.intelligence + 1);
-        break;
-      case 3:
-        player.wisdom = Math.min(18, player.wisdom + 1);
-        break;
-      case 4:
-        player.constitution = Math.min(18, player.constitution + 1);
-        break;
-      case 5:
-        player.dexterity = Math.min(18, player.dexterity + 1);
-        break;
-      case 6:
-        player.charisma = Math.min(18, player.charisma + 1);
-        break;
-    }
-  }
 }
 
 /**

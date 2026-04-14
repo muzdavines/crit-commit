@@ -20,6 +20,7 @@ export type AgentAction =
   | { type: 'read'; inventorySlot: number }
   | { type: 'pickup' }
   | { type: 'drop'; inventorySlot: number }
+  | { type: 'swap'; inventorySlot: number }  // atomic: swap ground item with inventory slot
   | { type: 'equip'; inventorySlot: number }
   | { type: 'descend' }
   | { type: 'ascend' }
@@ -79,14 +80,39 @@ export function agentDecideAction(state: GameState): AgentAction {
         return { type: 'pickup' };
       }
     } else if (groundUtility > 0) {
-      // Inventory full — drop our least valuable item if the ground item is better
+      // Inventory full — swap our least valuable item for the ground item (atomic)
       const worstSlot = findLeastValuableSlot(state.player);
       if (worstSlot !== null) {
         const worstItem = state.player.inventory[worstSlot];
         const worstUtility = worstItem ? evaluateItemUtility(worstItem, state.player) : 0;
         if (groundUtility > worstUtility) {
-          return { type: 'drop', inventorySlot: worstSlot };
+          return { type: 'swap', inventorySlot: worstSlot };
         }
+      }
+    }
+  }
+
+  // TIER 3.5: INVENTORY MANAGEMENT - free space when inventory is getting full
+  const usedSlots = state.player.inventory.filter((s: any) => !!s).length;
+  const totalSlots = state.player.inventory.length;
+  if (usedSlots >= totalSlots - 2) {
+    // Aggressively use consumables to free space
+    const consumeAction = getConsumableToUse(state);
+    if (consumeAction) return consumeAction;
+
+    // Equip any equippable items to free the slot
+    for (let i = 0; i < state.player.inventory.length; i++) {
+      const item = state.player.inventory[i];
+      if (item && shouldEquipItem(item, state.player)) {
+        return { type: 'equip', inventorySlot: i };
+      }
+    }
+
+    // If completely full, drop the least valuable non-quest item
+    if (usedSlots >= totalSlots) {
+      const dropSlot = findDroppableSlot(state.player);
+      if (dropSlot !== null) {
+        return { type: 'drop', inventorySlot: dropSlot };
       }
     }
   }
@@ -103,6 +129,10 @@ export function agentDecideAction(state: GameState): AgentAction {
   const buffAction = getBestBuffAction(state);
   if (buffAction) return buffAction;
 
+  // TIER 4.6: BUFF SPELLS - cast protective/enhancement spells proactively
+  const buffSpell = getBestBuffSpell(state);
+  if (buffSpell) return buffSpell;
+
   // TIER 5: OBJECT INTERACTION
   if (currentCell.object !== ObjectType.OFLOOR && currentCell.object !== ObjectType.OWALL) {
     if (canInteractWith(currentCell.object, state.player.x, state.player.y, state.player.currentLevel)) {
@@ -112,6 +142,16 @@ export function agentDecideAction(state: GameState): AgentAction {
   }
 
   // TIER 6: NAVIGATION
+  // Seek shrines first — they grant permanent run buffs
+  const shrineTarget = findNearestInteractable(level, state.player.x, state.player.y, state.player.currentLevel);
+  if (shrineTarget) {
+    const path = findPathTo(level, state.player.x, state.player.y, shrineTarget.x, shrineTarget.y);
+    if (path.length > 1) {
+      const next = path[1];
+      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+    }
+  }
+
   // Always seek loot — swap logic in Tier 3 handles full inventory
   const lootTarget = findNearestLoot(level, state.player.x, state.player.y);
   if (lootTarget) {
@@ -359,8 +399,8 @@ function getBestHealAction(state: GameState): AgentAction | null {
     }
   }
 
-  // Try to cast healing spell
-  if (player.spellKnowledge[SpellId.HEALING] && player.spells >= 10) {
+  // Try to cast healing spell (actual cost: 25 mana)
+  if (player.spellKnowledge[SpellId.HEALING] && player.spells >= 25) {
     return { type: 'cast', spellId: SpellId.HEALING };
   }
 
@@ -419,25 +459,103 @@ function getBestBuffAction(state: GameState): AgentAction | null {
 }
 
 /**
- * Get the best damage spell to cast
- * Prefers: Fireball/Cloud Kill > Magic Missile
+ * Get the best damage spell to cast.
+ * Prioritizes highest-tier spells the agent knows, with correct mana costs.
+ * Spell tiers (strongest first):
+ *   T6: Sphere of Annihilation (200), T5: Magic Fire (90)
+ *   T4: Finger of Death (100), Lightning (60), Flood (65), Dehydration (55)
+ *   T3: Cloud Kill (60), Fireball (50), Cold (50)
+ *   T2: Phantasmal Forces (40), T1: Sonic Spear (20), Magic Missile (15)
  */
 function getBestDamageSpell(state: GameState): number | null {
   const player = state.player;
 
-  // Fireball (high damage, area effect)
-  if (player.spellKnowledge[SpellId.FIREBALL] && player.spells >= 20) {
-    return SpellId.FIREBALL;
+  // Tier 6 — devastation
+  if (player.spellKnowledge[SpellId.SPHEREOFANNIHILATION] && player.spells >= 200) {
+    return SpellId.SPHEREOFANNIHILATION;
   }
 
-  // Cloud Kill (strong area effect)
-  if (player.spellKnowledge[SpellId.CLOUDKILL] && player.spells >= 20) {
+  // Tier 5 — heavy damage
+  if (player.spellKnowledge[SpellId.MAGICFIRE] && player.spells >= 90) {
+    return SpellId.MAGICFIRE;
+  }
+
+  // Tier 4 — strong damage
+  if (player.spellKnowledge[SpellId.FINGEROFHDEATH] && player.spells >= 100) {
+    return SpellId.FINGEROFHDEATH;
+  }
+  if (player.spellKnowledge[SpellId.LIGHTNING] && player.spells >= 60) {
+    return SpellId.LIGHTNING;
+  }
+  if (player.spellKnowledge[SpellId.FLOOD] && player.spells >= 65) {
+    return SpellId.FLOOD;
+  }
+  if (player.spellKnowledge[SpellId.DEHYDRATION] && player.spells >= 55) {
+    return SpellId.DEHYDRATION;
+  }
+
+  // Tier 3 — workhorse damage
+  if (player.spellKnowledge[SpellId.CLOUDKILL] && player.spells >= 60) {
     return SpellId.CLOUDKILL;
   }
+  if (player.spellKnowledge[SpellId.FIREBALL] && player.spells >= 50) {
+    return SpellId.FIREBALL;
+  }
+  if (player.spellKnowledge[SpellId.COLD] && player.spells >= 50) {
+    return SpellId.COLD;
+  }
 
-  // Magic Missile (low level damage)
-  if (player.spellKnowledge[SpellId.MAGICMISSILE] && player.spells >= 5) {
+  // Tier 2 — moderate damage
+  if (player.spellKnowledge[SpellId.PHANTASMALFORCES] && player.spells >= 40) {
+    return SpellId.PHANTASMALFORCES;
+  }
+
+  // Tier 1 — fallback damage
+  if (player.spellKnowledge[SpellId.SONICSPEAR] && player.spells >= 20) {
+    return SpellId.SONICSPEAR;
+  }
+  if (player.spellKnowledge[SpellId.MAGICMISSILE] && player.spells >= 15) {
     return SpellId.MAGICMISSILE;
+  }
+
+  return null;
+}
+
+/**
+ * Get the best buff spell to cast proactively (when no monsters nearby).
+ * Returns null if no useful buffs available or already buffed.
+ */
+function getBestBuffSpell(state: GameState): AgentAction | null {
+  const player = state.player;
+
+  // Protection (+2 AC, 300 turns) — cost 10
+  if (player.spellKnowledge[SpellId.PROTECTION] && player.protectionTime <= 0 && player.spells >= 10) {
+    return { type: 'cast', spellId: SpellId.PROTECTION };
+  }
+
+  // Haste Self (speed, 300 turns) — cost 45
+  if (player.spellKnowledge[SpellId.HASTESELF] && player.hasteself <= 0 && player.spells >= 45) {
+    return { type: 'cast', spellId: SpellId.HASTESELF };
+  }
+
+  // Invisibility (350 turns) — cost 50
+  if (player.spellKnowledge[SpellId.INVISIBILITY] && player.invisibility <= 0 && player.spells >= 50) {
+    return { type: 'cast', spellId: SpellId.INVISIBILITY };
+  }
+
+  // Strength (+2 STR, 200 turns) — cost 20
+  if (player.spellKnowledge[SpellId.STRENGTH] && player.strCount <= 0 && player.spells >= 20) {
+    return { type: 'cast', spellId: SpellId.STRENGTH };
+  }
+
+  // Dexterity (+2 DEX, 300 turns) — cost 10
+  if (player.spellKnowledge[SpellId.DEXTERITY] && player.dexCount <= 0 && player.spells >= 10) {
+    return { type: 'cast', spellId: SpellId.DEXTERITY };
+  }
+
+  // Invulnerability (globe, 250 turns) — cost 80
+  if (player.spellKnowledge[SpellId.INVULNERABILITY] && player.globe <= 0 && player.spells >= 80) {
+    return { type: 'cast', spellId: SpellId.INVULNERABILITY };
   }
 
   return null;
@@ -558,6 +676,50 @@ function isFrontierCell(level: Level, x: number, y: number): boolean {
 }
 
 /**
+ * BFS from the player to find the nearest reachable interactable object (shrines, altars, etc.).
+ * Prioritizes shrines since they grant permanent run buffs.
+ */
+function findNearestInteractable(level: Level, fromX: number, fromY: number, floor: number): Position | null {
+  const visited = new Set<string>();
+  const queue: Position[] = [{ x: fromX, y: fromY }];
+  visited.add(`${fromX},${fromY}`);
+
+  let qIdx = 0;
+  while (qIdx < queue.length) {
+    const current = queue[qIdx++];
+
+    if ((current.x !== fromX || current.y !== fromY) &&
+        level.cells[current.x][current.y].known) {
+      const obj = level.cells[current.x][current.y].object;
+      if (canInteractWith(obj, current.x, current.y, floor)) {
+        return current;
+      }
+    }
+
+    const dirs = [
+      { x: current.x - 1, y: current.y },
+      { x: current.x + 1, y: current.y },
+      { x: current.x, y: current.y - 1 },
+      { x: current.x, y: current.y + 1 },
+    ];
+
+    for (const next of dirs) {
+      if (next.x < 0 || next.x >= MAXX || next.y < 0 || next.y >= MAXY) continue;
+      const key = `${next.x},${next.y}`;
+      if (visited.has(key)) continue;
+      visited.add(key);
+
+      const cell = level.cells[next.x][next.y];
+      if (cell.object !== ObjectType.OWALL && !cell.monster) {
+        queue.push(next);
+      }
+    }
+  }
+
+  return null;
+}
+
+/**
  * BFS from the player to find the nearest reachable cell with loot on it.
  * Only considers known (visible) cells with items.
  */
@@ -672,7 +834,8 @@ function canInteractWith(objectType: ObjectType, x: number, y: number, floor: nu
     objectType === ObjectType.OFOUNTAIN ||
     objectType === ObjectType.OCOOKIE ||
     objectType === ObjectType.OBOOK ||
-    objectType === ObjectType.OCLOSEDDOOR;
+    objectType === ObjectType.OCLOSEDDOOR ||
+    objectType === ObjectType.OSHRINE;
 
   if (!interactable) return false;
 
@@ -758,6 +921,105 @@ function findLeastValuableSlot(player: any): number | null {
 
     const score = evaluateItemUtility(item, player);
     if (score < worstScore) {
+      worstScore = score;
+      worstSlot = i;
+    }
+  }
+
+  return worstSlot;
+}
+
+/**
+ * Find a consumable (potion/scroll) to use proactively when inventory is near-full.
+ * Prioritizes items that are safe to use immediately (buffs, heals, enchantments).
+ */
+function getConsumableToUse(state: GameState): AgentAction | null {
+  const player = state.player;
+
+  // Priority 1: Use any healing potion if not at full HP
+  if (player.hp < player.hpMax) {
+    for (let i = 0; i < player.inventory.length; i++) {
+      const item = player.inventory[i];
+      if (item && item.type === ObjectType.OPOTION && isPotionHealing(item.enchantment)) {
+        return { type: 'quaff', inventorySlot: i };
+      }
+    }
+  }
+
+  // Priority 2: Use buff potions (same list as getBestBuffAction but less picky)
+  const buffPotionIds = [17, 15, 18, 5, 16, 4, 8, 3, 6, 2]; // giant str, heroism, fire res, str, stur, wis, learn, inc ability, cha, raise level
+  for (const potId of buffPotionIds) {
+    for (let i = 0; i < player.inventory.length; i++) {
+      const item = player.inventory[i];
+      if (item && item.type === ObjectType.OPOTION && (item.enchantment || 0) === potId) {
+        return { type: 'quaff', inventorySlot: i };
+      }
+    }
+  }
+
+  // Priority 3: Use beneficial scrolls
+  const scrollIds = [1, 0, 15, 9, 14, 12, 13, 18, 23, 16, 20]; // enchant wep, enchant armor, mapping, etc.
+  for (const scrId of scrollIds) {
+    if (scrId === 1 && !player.weapon) continue;
+    if (scrId === 0 && !player.armor) continue;
+    for (let i = 0; i < player.inventory.length; i++) {
+      const item = player.inventory[i];
+      if (item && item.type === ObjectType.OSCROLL && (item.enchantment || 0) === scrId) {
+        return { type: 'read', inventorySlot: i };
+      }
+    }
+  }
+
+  // Priority 4: Use any remaining potion (even unknown ones — better than wasting a slot)
+  for (let i = 0; i < player.inventory.length; i++) {
+    const item = player.inventory[i];
+    if (item && item.type === ObjectType.OPOTION) {
+      return { type: 'quaff', inventorySlot: i };
+    }
+  }
+
+  // Priority 5: Use any remaining scroll
+  for (let i = 0; i < player.inventory.length; i++) {
+    const item = player.inventory[i];
+    if (item && item.type === ObjectType.OSCROLL) {
+      return { type: 'read', inventorySlot: i };
+    }
+  }
+
+  return null;
+}
+
+/**
+ * Find the best inventory slot to drop when completely full.
+ * Never drops quest items. Prefers dropping the lowest-utility non-consumable.
+ */
+function findDroppableSlot(player: any): number | null {
+  const QUEST_ITEMS = [
+    ObjectType.OLARNEYE, ObjectType.OORBOFDRAGON, ObjectType.OSPIRITSCARAB,
+    ObjectType.OCUBEofUNDEAD, ObjectType.ONOTHEFT, ObjectType.OBRASSLAMP,
+    ObjectType.OHANDofFEAR, ObjectType.OSPHTAILSMAN, ObjectType.OWWAND,
+    ObjectType.OPSTAFF, ObjectType.OAMULET, ObjectType.OBELT,
+  ];
+
+  let worstSlot: number | null = null;
+  let worstScore = Infinity;
+
+  for (let i = 0; i < player.inventory.length; i++) {
+    const item = player.inventory[i];
+    if (!item) continue;
+    // Never drop quest items
+    if (QUEST_ITEMS.includes(item.type)) continue;
+
+    const score = evaluateItemUtility(item, player);
+    // Prefer dropping weapons/armor that are worse than equipped
+    if (isWeapon(item.type) && player.weapon && item.enchantment <= player.weapon.enchantment) {
+      // Already have better — heavily penalize to prefer dropping
+      const dropScore = score - 100;
+      if (dropScore < worstScore) { worstScore = dropScore; worstSlot = i; }
+    } else if (isArmor(item.type) && player.armor && item.enchantment <= player.armor.enchantment) {
+      const dropScore = score - 100;
+      if (dropScore < worstScore) { worstScore = dropScore; worstSlot = i; }
+    } else if (score < worstScore) {
       worstScore = score;
       worstSlot = i;
     }

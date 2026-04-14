@@ -196,12 +196,14 @@ export function usePotion(player: PlayerState, slot: number, rng: RNG): string[]
       events.push(`[USE] ${name} — Restored ${healed} HP`);
       break;
     }
-    case 2: { // raise level
-      player.level++;
-      const hpGain = 10 + rng.rnd(5);
-      player.hpMax += hpGain;
-      player.hp = Math.min(player.hpMax, player.hp + hpGain);
-      events.push(`[USE] ${name} — Level up! HP +${hpGain}`);
+    case 2: { // empowerment (temporary run buff — +5% maxHP and +1 random stat)
+      const hpBoost = Math.max(1, Math.floor(player.hpMax * 0.05));
+      player.hpMax += hpBoost;
+      player.hp = Math.min(player.hpMax, player.hp + hpBoost);
+      const empStats = ['strength', 'intelligence', 'wisdom', 'constitution', 'dexterity', 'charisma'] as const;
+      const empStat = empStats[rng.rnd0(6)];
+      (player as any)[empStat] = Math.min(18, (player as any)[empStat] + 1);
+      events.push(`[USE] ${name} — Empowered! Max HP +${hpBoost}, ${empStat} +1`);
       break;
     }
     case 3: { // increase ability (random stat +1)

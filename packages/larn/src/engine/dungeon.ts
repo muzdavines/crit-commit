@@ -501,6 +501,9 @@ export function generateLevel(levelNumber: number, rng: RNG): Level {
     placeObjects(grid, objectGrid, rng.rnd0(3) - 1, ObjectType.ODARTRAP, 0, rng);
     placeObjects(grid, objectGrid, rng.rnd0(3), ObjectType.OCOOKIE, 0, rng);
 
+    // Dungeon shrines — grant temporary run buffs (2-3 per floor)
+    placeObjects(grid, objectGrid, rng.rnd(2) + 2, ObjectType.OSHRINE, 0, rng);
+
     // Chests
     if (levelNumber === 1) {
       placeObjects(grid, objectGrid, 1, ObjectType.OCHEST, levelNumber, rng);

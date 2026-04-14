@@ -43,6 +43,12 @@ export function interactWithObject(state: GameState, rng: RNG): string[] {
     case ObjectType.OCLOSEDDOOR:
       return handleDoor(cell, rng);
 
+    case ObjectType.OSHRINE: {
+      const shrineEvents = handleShrine(state.player, rng);
+      cell.object = ObjectType.OFLOOR; // consumed after use
+      return shrineEvents;
+    }
+
     default:
       return events;
   }
@@ -283,6 +289,31 @@ function handleDoor(cell: any, rng: RNG): string[] {
     cell.object = ObjectType.OOPENDOOR;
     events.push('You open the door');
   }
+
+  return events;
+}
+
+/**
+ * Touch a dungeon shrine — grants temporary run buffs.
+ * Each shrine grants:
+ *  - +5% max HP (incentivizes higher base HP from meta-game)
+ *  - +1 to a random stat
+ * These bonuses are temporary and reset when the run ends.
+ */
+function handleShrine(player: any, rng: RNG): string[] {
+  const events: string[] = [];
+
+  // Percentage-based HP boost (~5%, minimum 1)
+  const hpBoost = Math.max(1, Math.floor(player.hpMax * 0.05));
+  player.hpMax += hpBoost;
+  player.hp = Math.min(player.hpMax, player.hp + hpBoost);
+
+  // +1 to a random stat
+  const stats = ['strength', 'intelligence', 'wisdom', 'constitution', 'dexterity', 'charisma'] as const;
+  const stat = stats[rng.rnd0(6)];
+  player[stat] = Math.min(18, player[stat] + 1);
+
+  events.push(`[LEVEL] Shrine blessing! Max HP +${hpBoost}, ${stat} +1`);
 
   return events;
 }

@@ -131,6 +131,8 @@ function getObjectChar(objectType: ObjectType): string {
       return 'L';
     case ObjectType.OANNIHILATION:
       return '@';
+    case ObjectType.OSHRINE:
+      return '&';
     default:
       return '.';
   }

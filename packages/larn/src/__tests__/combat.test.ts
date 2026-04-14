@@ -129,6 +129,7 @@ function createTestGameState(player?: PlayerState): GameState {
     turnCount: 0,
     rng,
     spheres: [],
+    killCount: 0,
   };
 }
 
@@ -463,19 +464,21 @@ describe('Progression', () => {
     expect(player.experience).toBeGreaterThan(startXP);
   });
 
-  it('awardXP: triggers level-up at threshold', () => {
+  it('awardXP: triggers power surge at XP threshold', () => {
     const player = createTestPlayer({
       level: 1,
       experience: 0,
     });
 
+    // 10 XP crosses the first surge threshold (same as old level 2 threshold)
     const events = awardXP(player, 10, new RNG(999));
 
-    expect(player.level).toBeGreaterThan(1);
-    expect(events.some(e => e.includes('Level up'))).toBe(true);
+    // Level should NOT change (levels reserved for meta-game)
+    expect(player.level).toBe(1);
+    expect(events.some(e => e.includes('Power surge'))).toBe(true);
   });
 
-  it('awardXP: increases HP on level-up', () => {
+  it('awardXP: grants temporary HP/mana boost on surge', () => {
     const player = createTestPlayer({
       level: 1,
       experience: 0,
@@ -483,9 +486,11 @@ describe('Progression', () => {
       hpMax: 10,
     });
 
-    awardXP(player, 20, new RNG(1111));
+    // 10+ XP crosses first surge threshold, granting temp HP boost
+    awardXP(player, 15, new RNG(1111));
 
     expect(player.hpMax).toBeGreaterThan(10);
+    expect(player.spellsMax).toBeGreaterThan(30); // default spellsMax
   });
 
   it('getXPForLevel: returns increasing thresholds', () => {

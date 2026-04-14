@@ -1,16 +1,26 @@
 /**
- * Town state management — persistence via localStorage.
- * Handles loading, saving, and initializing the town hub state.
+ * Town state management — persistence via filesystem (through API server).
+ * Falls back to localStorage if the API is unavailable.
+ *
+ * Pattern:
+ *  - Initial load is async (fetchTownState) — must be awaited at page boot
+ *  - After that, loadTownState() returns the cached in-memory state (sync)
+ *  - saveTownState() writes to both the API (fire-and-forget) and localStorage (backup)
  */
 
 import {
-  TownState, AgentRecord, AgentStatus, VillageUpgrade, UpgradeId,
+  TownState, AgentRecord, AgentStatus, AgentBaseStats, VillageUpgrade, UpgradeId,
   TavernQuest, ObjectType, RunHistoryEntry,
 } from '../../engine/types.js';
 import { DND_STORE_ITEMS } from '../../data/items.js';
+import { generateEncounter } from './encounter-engine.js';
 
-const STORAGE_KEY = 'larn:townState';
+const STORAGE_KEY = 'larn:townState';  // localStorage fallback key
+const API_URL = '/api/town';
 const CURRENT_VERSION = 1;
+
+/** Cached in-memory state — populated by fetchTownState() */
+let _cached: TownState | null = null;
 
 // ============================================================================
 // DEFAULT STATE FACTORY
@@ -101,24 +111,27 @@ function createDefaultQuests(): TavernQuest[] {
       description: 'Kobolds have infested the upper caves. Kill 5 of them.',
       reward: 100,
       requiredFloor: 1,
+      target: 5,
       completed: false,
       type: 'kill',
     },
     {
       id: 'q2',
       title: 'Retrieve the Lost Scroll',
-      description: 'A scholar lost a scroll of enlightenment on floor 3.',
+      description: 'A scholar lost a scroll of enlightenment on floor 3. Reach floor 3 to retrieve it.',
       reward: 250,
       requiredFloor: 3,
+      target: 3,
       completed: false,
       type: 'collect',
     },
     {
       id: 'q3',
       title: 'Map the Deep Caves',
-      description: 'Explore at least 80% of floor 5.',
+      description: 'Reach floor 5 of the dungeon.',
       reward: 500,
       requiredFloor: 5,
+      target: 5,
       completed: false,
       type: 'explore',
     },
@@ -126,7 +139,6 @@ function createDefaultQuests(): TavernQuest[] {
 }
 
 function createDefaultShopInventory() {
-  // Pull from DND store data, marking each with price and stock
   return DND_STORE_ITEMS
     .filter(si => si.available > 0)
     .map(si => ({
@@ -134,7 +146,39 @@ function createDefaultShopInventory() {
       enchantment: si.arg,
       price: si.cost * 10,
       stock: si.available,
+      maxStock: si.available,
     }));
+}
+
+/**
+ * Restock the shop — each item has a chance to regain 1 stock, up to maxStock.
+ * Called after each dungeon run (adventurers bring trade to town).
+ */
+function restockShop(state: TownState): void {
+  for (const item of state.shopInventory) {
+    const max = (item as any).maxStock ?? item.stock;
+    if (item.stock < max) {
+      // 50% chance to restock each depleted item per run
+      if (Math.random() < 0.5) {
+        item.stock = Math.min(item.stock + 1, max);
+      }
+    }
+  }
+}
+
+function defaultBaseStats(): AgentBaseStats {
+  return {
+    hp: 10,
+    hpMax: 10,
+    spells: 30,
+    spellsMax: 30,
+    strength: 12,
+    intelligence: 12,
+    wisdom: 12,
+    constitution: 12,
+    dexterity: 12,
+    charisma: 12,
+  };
 }
 
 function createStarterAgents(): AgentRecord[] {
@@ -150,10 +194,12 @@ function createStarterAgents(): AgentRecord[] {
       runsCompleted: 0,
       deepestFloor: 0,
       status: AgentStatus.IDLE,
-      equipment: { weapon: null, armor: null, shield: null },
+      equipment: { weapon: null, armor: null, shield: null, ring: null },
       inventory: new Array(26).fill(null),
       lastRunTime: 0,
       runHistory: [],
+      baseStats: defaultBaseStats(),
+      encounterLog: [],
     },
     {
       id: 'agent-02',
@@ -166,10 +212,12 @@ function createStarterAgents(): AgentRecord[] {
       runsCompleted: 0,
       deepestFloor: 0,
       status: AgentStatus.IDLE,
-      equipment: { weapon: null, armor: null, shield: null },
+      equipment: { weapon: null, armor: null, shield: null, ring: null },
       inventory: new Array(26).fill(null),
       lastRunTime: 0,
       runHistory: [],
+      baseStats: defaultBaseStats(),
+      encounterLog: [],
     },
     {
       id: 'agent-03',
@@ -182,10 +230,12 @@ function createStarterAgents(): AgentRecord[] {
       runsCompleted: 0,
       deepestFloor: 0,
       status: AgentStatus.IDLE,
-      equipment: { weapon: null, armor: null, shield: null },
+      equipment: { weapon: null, armor: null, shield: null, ring: null },
       inventory: new Array(26).fill(null),
       lastRunTime: 0,
       runHistory: [],
+      baseStats: defaultBaseStats(),
+      encounterLog: [],
     },
   ];
 }
@@ -211,51 +261,160 @@ export function createDefaultTownState(): TownState {
 }
 
 // ============================================================================
-// PERSISTENCE
+// MIGRATION / RECOVERY
 // ============================================================================
 
-export function loadTownState(): TownState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return createDefaultTownState();
-    const state = JSON.parse(raw) as TownState;
-    if (state.version !== CURRENT_VERSION) {
-      // Future: migration logic here
-      return createDefaultTownState();
+function migrateAndRecover(state: TownState): TownState {
+  // Auto-migrate agents: add baseStats/ring if missing (pre-v2 saves)
+  for (const agent of state.agents) {
+    if (!agent.baseStats) {
+      agent.baseStats = defaultBaseStats();
     }
-    // Auto-recover agents: RECOVERING → IDLE after some time,
-    // and IN_DUNGEON → IDLE if stuck (page refresh, etc.)
-    const now = Date.now();
-    for (const agent of state.agents) {
-      if (agent.status === AgentStatus.RECOVERING) {
-        // Recover after 30 seconds (short for gameplay purposes)
-        if (now - agent.lastRunTime > 30_000) {
-          agent.status = AgentStatus.IDLE;
-        }
-      } else if (agent.status === AgentStatus.IN_DUNGEON) {
-        // If not currently on the dungeon page, they're stuck — reset them.
-        // Check: are we on the dungeon page with this agent?
-        const onDungeonPage = typeof window !== 'undefined'
-          && window.location.search.includes(`agent=${agent.id}`);
-        if (!onDungeonPage) {
-          agent.status = AgentStatus.IDLE;
-        }
+    // Add ring slot if missing (pre-ring saves)
+    if (agent.equipment && !('ring' in agent.equipment)) {
+      (agent.equipment as any).ring = null;
+    }
+    // Add encounter log if missing
+    if (!agent.encounterLog) {
+      agent.encounterLog = [];
+    }
+  }
+
+  // Add maxStock to shop items if missing (pre-restock saves)
+  for (const item of state.shopInventory) {
+    if (!(item as any).maxStock) {
+      const original = DND_STORE_ITEMS.find(si => si.objType === item.type && si.arg === item.enchantment);
+      item.maxStock = original?.available ?? Math.max(item.stock, 1);
+    }
+  }
+
+  // Auto-recover agents: RECOVERING → IDLE after some time,
+  // and IN_DUNGEON → IDLE if stuck (page refresh, etc.)
+  const now = Date.now();
+  for (const agent of state.agents) {
+    if (agent.status === AgentStatus.RECOVERING) {
+      if (now - agent.lastRunTime > 30_000) {
+        agent.status = AgentStatus.IDLE;
+      }
+    } else if (agent.status === AgentStatus.IN_DUNGEON) {
+      const onDungeonPage = typeof window !== 'undefined'
+        && window.location.search.includes(`agent=${agent.id}`);
+      if (!onDungeonPage) {
+        agent.status = AgentStatus.IDLE;
       }
     }
-    return state;
+  }
+
+  return state;
+}
+
+function parseState(raw: string | null): TownState {
+  if (!raw || raw === 'null') return createDefaultTownState();
+  try {
+    const state = JSON.parse(raw) as TownState;
+    if (state.version !== CURRENT_VERSION) {
+      return createDefaultTownState();
+    }
+    return migrateAndRecover(state);
   } catch {
     return createDefaultTownState();
   }
 }
 
-export function saveTownState(state: TownState): void {
-  state.lastSaved = Date.now();
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+// ============================================================================
+// PERSISTENCE — async initial load, sync after that
+// ============================================================================
+
+/**
+ * Fetch town state from the API server (or fall back to localStorage).
+ * MUST be called once at page boot before any loadTownState() calls.
+ */
+export async function fetchTownState(): Promise<TownState> {
+  try {
+    const res = await fetch(API_URL);
+    if (res.ok) {
+      const raw = await res.text();
+      const state = parseState(raw);
+      _cached = state;
+
+      // Also migrate any old localStorage data to file on first load
+      const oldLocal = localStorage.getItem(STORAGE_KEY);
+      if (oldLocal && (!raw || raw === 'null')) {
+        // Migrate from localStorage to file
+        const localState = parseState(oldLocal);
+        _cached = localState;
+        saveTownState(localState);
+        localStorage.removeItem(STORAGE_KEY);
+      }
+
+      return _cached;
+    }
+  } catch {
+    // API not available — fall back to localStorage
+  }
+
+  // Fallback: localStorage
+  const raw = localStorage.getItem(STORAGE_KEY);
+  _cached = parseState(raw);
+  return _cached;
 }
 
+/**
+ * Get town state synchronously from the in-memory cache.
+ * If fetchTownState() hasn't been called yet, falls back to localStorage.
+ */
+export function loadTownState(): TownState {
+  if (_cached) return _cached;
+
+  // Fallback for code that runs before fetchTownState() completes
+  const raw = localStorage.getItem(STORAGE_KEY);
+  _cached = parseState(raw);
+  return _cached;
+}
+
+/**
+ * Save town state to the API server (fire-and-forget) and localStorage backup.
+ */
+export function saveTownState(state: TownState): void {
+  state.lastSaved = Date.now();
+  _cached = state;
+
+  const json = JSON.stringify(state);
+
+  // Fire-and-forget POST to API
+  fetch(API_URL, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: json,
+  }).catch(() => {
+    // API unavailable — localStorage is the backup
+  });
+
+  // Always keep localStorage as a fallback
+  try {
+    localStorage.setItem(STORAGE_KEY, json);
+  } catch {
+    // localStorage full or unavailable
+  }
+}
+
+/**
+ * Reset town state (delete save, return fresh defaults).
+ */
 export function resetTownState(): TownState {
-  localStorage.removeItem(STORAGE_KEY);
-  return createDefaultTownState();
+  const fresh = createDefaultTownState();
+  _cached = fresh;
+
+  // Delete from API
+  fetch(API_URL, { method: 'DELETE' }).catch(() => {});
+
+  // Delete from localStorage
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {}
+
+  saveTownState(fresh);
+  return fresh;
 }
 
 // ============================================================================
@@ -301,6 +460,52 @@ export function recordRunResult(
       timestamp: result.timestamp,
     });
   }
+
+  // Check quest completion for assigned quests
+  for (const quest of state.quests) {
+    if (quest.completed || quest.assignedAgent !== agentId) continue;
+
+    let completed = false;
+    switch (quest.type) {
+      case 'kill':
+        // Kill quests: check if this run's kills meet the target
+        completed = result.monstersKilled >= (quest.target ?? 5);
+        break;
+      case 'collect':
+      case 'explore':
+        // Explore/collect quests: check if agent reached the required floor
+        completed = result.floorsReached >= (quest.target ?? quest.requiredFloor);
+        break;
+      case 'boss':
+        // Boss quests: must reach the required floor (boss is on that floor)
+        completed = result.floorsReached >= quest.requiredFloor && result.causeOfDeath === 'victory';
+        break;
+    }
+
+    if (completed) {
+      quest.completed = true;
+      state.treasury += quest.reward;
+      // Award XP to the agent who completed it
+      agent.experience += Math.floor(quest.reward / 2);
+    }
+  }
+
+  // Generate a story encounter from the run results
+  const encounterSeed = {
+    floorReached: result.floorsReached,
+    monstersKilled: result.monstersKilled,
+    goldCollected: result.goldCollected,
+    causeOfDeath: result.causeOfDeath,
+    agentLevel: agent.level,
+    agentClass: agent.class,
+  };
+  const encounter = generateEncounter(encounterSeed, agent);
+  if (encounter) {
+    agent.pendingEncounter = encounter;
+  }
+
+  // Restock the shop — adventurers bring trade to town
+  restockShop(state);
 
   // Check town level up (every 1000 total gold)
   state.townLevel = Math.max(1, Math.floor(state.hallOfRecords.totalGold / 1000) + 1);

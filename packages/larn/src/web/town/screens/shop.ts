@@ -10,9 +10,9 @@ import {
   locationHeader, menuOption, prompt,
 } from '../ansi-builder.js';
 
-type ShopCategory = 'weapons' | 'armor' | 'potions' | 'scrolls' | 'rings' | 'misc';
+export type ShopCategory = 'weapons' | 'armor' | 'potions' | 'scrolls' | 'rings' | 'misc';
 
-function categorize(type: ObjectType): ShopCategory {
+export function categorize(type: ObjectType): ShopCategory {
   const weapons = [ObjectType.ODAGGER, ObjectType.OSPEAR, ObjectType.OBATTLEAXE,
     ObjectType.OLONGSWORD, ObjectType.O2SWORD, ObjectType.OSWORD,
     ObjectType.OSWORDofSLASHING, ObjectType.OHAMMER, ObjectType.OLANCE];
@@ -31,12 +31,26 @@ function categorize(type: ObjectType): ShopCategory {
   return 'misc';
 }
 
-export function renderShop(state: TownState, category: ShopCategory = 'weapons'): string[] {
+export function renderShop(state: TownState, category: ShopCategory = 'weapons', agentIndex: number = 0): string[] {
   const lines: string[] = [];
   const W = 66;
 
   lines.push(...locationHeader('GENERAL STORE', '🏪'));
   lines.push('');
+
+  // Show selected agent
+  const selectedAgent = state.agents[agentIndex];
+  if (selectedAgent) {
+    lines.push(line(
+      ['  Shopping for: ', 'gray'],
+      [selectedAgent.name, 'bright-cyan', true],
+      [` (${selectedAgent.class} Lv.${selectedAgent.level})`, 'cyan'],
+      ['  ', 'dark'],
+      ['< >', 'bright-yellow', true],
+      [' cycle agents', 'dark'],
+    ));
+  }
+
   lines.push(line(
     ['  Treasury: ', 'gray'],
     [state.treasury.toLocaleString(), 'bright-yellow', true],

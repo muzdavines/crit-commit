@@ -156,7 +156,7 @@ export const RINGS: RingDef[] = [
 export const POTIONS: PotionDef[] = [
   { index: 0, objectId: OPOTION, name: "sleep", effect: "puts monsters to sleep", baseValue: 20 },
   { index: 1, objectId: OPOTION, name: "healing", effect: "restores hit points", baseValue: 90 },
-  { index: 2, objectId: OPOTION, name: "raise level", effect: "increases experience level", baseValue: 520 },
+  { index: 2, objectId: OPOTION, name: "empowerment", effect: "temporarily boosts max HP and a stat", baseValue: 520 },
   { index: 3, objectId: OPOTION, name: "increase ability", effect: "increases an ability score", baseValue: 100 },
   { index: 4, objectId: OPOTION, name: "wisdom", effect: "increases wisdom", baseValue: 50 },
   { index: 5, objectId: OPOTION, name: "strength", effect: "increases strength", baseValue: 150 },

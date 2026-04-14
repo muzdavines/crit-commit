@@ -21,6 +21,7 @@ export function renderTownHub(state: TownState): string[] {
   lines.push('');
 
   // Agent status summary
+  const talesWaiting = state.agents.filter(a => !!a.pendingEncounter).length;
   lines.push(line(
     ['    Agents: ', 'gray'],
     [String(idleAgents), 'bright-green', true],
@@ -29,6 +30,13 @@ export function renderTownHub(state: TownState): string[] {
     [String(dungeonAgents), 'bright-yellow', true],
     [' in dungeon', 'yellow'],
   ));
+  if (talesWaiting > 0) {
+    lines.push(line(
+      ['    📖 ', 'bright-yellow'],
+      [String(talesWaiting), 'bright-yellow', true],
+      [` agent${talesWaiting > 1 ? 's have' : ' has'} a tale to tell!`, 'bright-yellow'],
+    ));
+  }
   lines.push('');
 
   // Main menu

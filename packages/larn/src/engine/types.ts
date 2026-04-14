@@ -181,6 +181,9 @@ export enum ObjectType {
   // Misc
   OPUDDLE = 93,
 
+  // Dungeon shrine (grants temporary run buffs)
+  OSHRINE = 94,
+
   // Pseudo-types for game logic
   OFLOOR = 0,
   OMONSTER = -1,
@@ -529,6 +532,9 @@ export interface GameState {
 
   // Active spheres of annihilation
   spheres: SphereInstance[];
+
+  // Run statistics
+  killCount: number;
 }
 
 // ============================================================================
@@ -574,6 +580,21 @@ export enum AgentStatus {
   DEAD = 'dead',
 }
 
+export interface AgentBaseStats {
+  hp: number;
+  hpMax: number;
+  spells: number;
+  spellsMax: number;
+  strength: number;
+  intelligence: number;
+  wisdom: number;
+  constitution: number;
+  dexterity: number;
+  charisma: number;
+  level?: number;
+  experience?: number;
+}
+
 export interface AgentRecord {
   id: string;
   name: string;
@@ -589,11 +610,91 @@ export interface AgentRecord {
     weapon: ItemInstance | null;
     armor: ItemInstance | null;
     shield: ItemInstance | null;
+    ring: ItemInstance | null;
   };
   inventory: (ItemInstance | null)[];
   lastRunTime: number;
   runHistory: RunHistoryEntry[];
+  /** Base stats that persist between runs (only changed by meta-game progression) */
+  baseStats: AgentBaseStats;
+  /** Pending story encounter waiting for player to resolve (null if none) */
+  pendingEncounter?: StoryEncounter | null;
+  /** Log of past encounter choices — kept to last 15 for Claude context */
+  encounterLog: EncounterLogEntry[];
 }
+
+// ============================================================================
+// STORY ENCOUNTERS (choose-your-own-adventure events between runs)
+// ============================================================================
+
+/** A choice the player can make during a story encounter */
+export interface EncounterChoice {
+  id: string;
+  label: string;           // e.g. "Fight the beast", "Bargain with it", "Flee"
+  approach: 'brave' | 'cautious' | 'clever' | 'charismatic';
+  /** Stat check: if present, success depends on agent stat vs difficulty */
+  skillCheck?: { stat: 'strength' | 'intelligence' | 'wisdom' | 'dexterity' | 'charisma'; difficulty: number };
+  /** Outcomes for success and failure (failure only used if skillCheck present) */
+  successOutcome: EncounterOutcome;
+  failureOutcome?: EncounterOutcome;
+}
+
+/** Mechanical effect of a choice */
+export interface EncounterOutcome {
+  text: string;            // narrative result text
+  gold?: number;           // + or - gold to treasury
+  xp?: number;             // + XP to agent
+  hpBonus?: number;        // permanent base stat change
+  manaBonus?: number;
+  statBonus?: { stat: 'strength' | 'intelligence' | 'wisdom' | 'constitution' | 'dexterity' | 'charisma'; amount: number };
+  /** Named NPC or faction introduced — stored for future callbacks */
+  introduces?: string;
+  /** Unlock a quest ID */
+  unlocksQuest?: string;
+  /** A curse or blessing tag that affects next run */
+  runModifier?: { type: 'blessing' | 'curse'; name: string; description: string };
+}
+
+/** A pending encounter waiting for the player to resolve */
+export interface StoryEncounter {
+  id: string;
+  title: string;
+  storyText: string;       // 3-5 sentence narrative
+  choices: EncounterChoice[];
+  /** Context that generated this encounter */
+  seed: EncounterSeed;
+  /** Set once the player makes a choice */
+  chosenId?: string;
+  resolvedText?: string;
+}
+
+/** Compact context used to generate encounters */
+export interface EncounterSeed {
+  floorReached: number;
+  monstersKilled: number;
+  goldCollected: number;
+  causeOfDeath: string;
+  agentLevel: number;
+  agentClass: string;
+  /** Notable items found during the run */
+  notableLoot?: string[];
+}
+
+/** Compressed log of a past encounter for narrative continuity */
+export interface EncounterLogEntry {
+  id: string;
+  title: string;
+  /** 1-2 sentence summary of what happened */
+  summary: string;
+  choiceApproach: 'brave' | 'cautious' | 'clever' | 'charismatic';
+  /** Named NPCs or factions introduced */
+  npcsIntroduced: string[];
+  /** Any active run modifiers from this encounter */
+  runModifier?: { type: 'blessing' | 'curse'; name: string };
+  timestamp: number;
+}
+
+// ============================================================================
 
 export interface RunHistoryEntry {
   seed: number;
@@ -632,6 +733,8 @@ export interface TavernQuest {
   description: string;
   reward: number;
   requiredFloor: number;
+  /** For kill quests: number of kills needed. For explore: floor to reach. */
+  target?: number;
   assignedAgent?: string;
   completed: boolean;
   type: 'kill' | 'collect' | 'explore' | 'boss';
@@ -651,6 +754,6 @@ export interface TownState {
     bestRun: RunHistoryEntry | null;
     deathLog: { agentName: string; cause: string; floor: number; timestamp: number }[];
   };
-  shopInventory: { type: ObjectType; enchantment: number; price: number; stock: number }[];
+  shopInventory: { type: ObjectType; enchantment: number; price: number; stock: number; maxStock: number }[];
   lastSaved: number;
 }

@@ -141,6 +141,7 @@ describe('Renderer: HUD Rendering', () => {
       turnCount: 0,
       rng: null as any,
       spheres: [],
+      killCount: 0,
     };
 
     const lines = renderHUD(state);
@@ -156,6 +157,7 @@ describe('Renderer: HUD Rendering', () => {
       turnCount: 0,
       rng: null as any,
       spheres: [],
+      killCount: 0,
     };
 
     const lines = renderHUD(state);
@@ -174,6 +176,7 @@ describe('Renderer: HUD Rendering', () => {
       turnCount: 0,
       rng: null as any,
       spheres: [],
+      killCount: 0,
     };
 
     const lines = renderHUD(state);
