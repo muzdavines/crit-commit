@@ -454,10 +454,18 @@ export interface SphereInstance {
 // ============================================================================
 
 export interface PlayerState {
+  // Identity (for party mode)
+  id: string;           // agent ID or 'player-0' default
+  name: string;         // display name
+  partyIndex: number;   // 0-based position in party
+
   // Position
   x: number;
   y: number;
   currentLevel: number; // 0-13
+
+  // Party sync
+  waitingAtStairs: boolean; // true when this player wants to descend but waiting for party
 
   // Base stats (1-18 typical range)
   strength: number;
@@ -526,14 +534,22 @@ export interface PlayerState {
 export interface GameState {
   seed: number; // initial seed for reproducibility
   levels: (Level | null)[]; // 14 levels (index 0-13)
+
+  /** The currently active player (swapped each sub-turn in party mode).
+   *  Always points to the same object as players[activePlayerIdx]. */
   player: PlayerState;
+  /** All party members. Length 1 for solo, 2-3 for party runs. */
+  players: PlayerState[];
+  /** Index into players[] for the currently acting player. */
+  activePlayerIdx: number;
+
   turnCount: number;
   rng: RNG;
 
   // Active spheres of annihilation
   spheres: SphereInstance[];
 
-  // Run statistics
+  // Run statistics (aggregate across party)
   killCount: number;
 }
 
@@ -543,6 +559,7 @@ export interface GameState {
 
 export interface TurnLogEntry {
   turn: number;
+  /** Primary player position (players[0] for backward compat) */
   playerPos: Position;
   playerHP: number;
   playerMana: number;
@@ -552,6 +569,11 @@ export interface TurnLogEntry {
   events: string[]; // combat results, pickups, etc.
   mapSnapshot?: any[][]; // optional full map state (uses any for lightweight snapshots)
   playerState?: Record<string, any>; // optional full player stats for HUD rendering
+
+  /** Party mode: positions of ALL players on this turn (for rendering multiple characters) */
+  partyPositions?: Array<{ id: string; name: string; x: number; y: number; hp: number; hpMax: number; waitingAtStairs: boolean }>;
+  /** Which player acted this sub-turn (undefined = solo mode / round summary) */
+  actingPlayerId?: string;
 }
 
 // ============================================================================
@@ -567,6 +589,17 @@ export interface RunResult {
   lootCollected: ItemInstance[];
   causeOfDeath: string;
   log: TurnLogEntry[];
+
+  /** Party mode: per-player breakdown */
+  partyResults?: Array<{
+    id: string;
+    name: string;
+    finalLevel: number;
+    monstersKilled: number;
+    goldCollected: number;
+    causeOfDeath: string;
+    floorsReached: number;
+  }>;
 }
 
 // ============================================================================

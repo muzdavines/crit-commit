@@ -5,9 +5,21 @@
  */
 
 import { RNG } from './rng.js';
-import { GameState, Level, MonsterInstance, Position, MAXX, MAXY, SpellId, EquipSlot, ObjectType } from './types.js';
+import { GameState, PlayerState, Level, MonsterInstance, Position, MAXX, MAXY, SpellId, EquipSlot, ObjectType } from './types.js';
 import { buildProximityMap } from './monster-ai.js';
 import { isPotionHealing, isPotionBeneficial, isScrollBeneficial } from './items-engine.js';
+
+/**
+ * Check if a cell is occupied by an ally (another living party member).
+ * Used to avoid pathfinding through or stepping on teammates.
+ */
+function isAllyAt(state: GameState, x: number, y: number): boolean {
+  if (state.players.length <= 1) return false;
+  const me = state.player;
+  return state.players.some(p =>
+    p !== me && p.hp > 0 && p.x === x && p.y === y && p.currentLevel === me.currentLevel
+  );
+}
 
 /**
  * Action taken by the AI agent
@@ -41,6 +53,21 @@ export type AgentAction =
 export function agentDecideAction(state: GameState): AgentAction {
   const level = state.levels[state.player.currentLevel];
   if (!level) return { type: 'wait' };
+
+  // Build ally position set for pathfinding (avoid stepping on teammates)
+  const allyPositions = new Set<string>();
+  if (state.players.length > 1) {
+    for (const p of state.players) {
+      if (p !== state.player && p.hp > 0 && p.currentLevel === state.player.currentLevel) {
+        allyPositions.add(`${p.x},${p.y}`);
+      }
+    }
+  }
+
+  // If waiting at stairs already, just wait
+  if (state.player.waitingAtStairs) {
+    return { type: 'wait' };
+  }
 
   // Get adjacent and nearby monsters
   const adjMonsters = getAdjacentMonsters(state);
@@ -145,20 +172,24 @@ export function agentDecideAction(state: GameState): AgentAction {
   // Seek shrines first — they grant permanent run buffs
   const shrineTarget = findNearestInteractable(level, state.player.x, state.player.y, state.player.currentLevel);
   if (shrineTarget) {
-    const path = findPathTo(level, state.player.x, state.player.y, shrineTarget.x, shrineTarget.y);
+    const path = findPathTo(level, state.player.x, state.player.y, shrineTarget.x, shrineTarget.y, allyPositions);
     if (path.length > 1) {
       const next = path[1];
-      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      if (!isAllyAt(state, next.x, next.y)) {
+        return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      }
     }
   }
 
   // Always seek loot — swap logic in Tier 3 handles full inventory
   const lootTarget = findNearestLoot(level, state.player.x, state.player.y);
   if (lootTarget) {
-    const path = findPathTo(level, state.player.x, state.player.y, lootTarget.x, lootTarget.y);
+    const path = findPathTo(level, state.player.x, state.player.y, lootTarget.x, lootTarget.y, allyPositions);
     if (path.length > 1) {
       const next = path[1];
-      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      if (!isAllyAt(state, next.x, next.y)) {
+        return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      }
     }
   }
 
@@ -173,10 +204,12 @@ export function agentDecideAction(state: GameState): AgentAction {
       // On stairs but not ready to descend — move off so we don't oscillate
     } else if (shouldDescend(state)) {
       // Walk toward stairs
-      const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
+      const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y, allyPositions);
       if (path.length > 1) {
         const next = path[1];
-        return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+        if (!isAllyAt(state, next.x, next.y)) {
+          return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+        }
       }
     }
   }
@@ -185,10 +218,12 @@ export function agentDecideAction(state: GameState): AgentAction {
   // (a walkable cell adjacent to at least one unknown cell)
   const frontierTarget = findNearestFrontier(level, state.player.x, state.player.y);
   if (frontierTarget) {
-    const path = findPathTo(level, state.player.x, state.player.y, frontierTarget.x, frontierTarget.y);
+    const path = findPathTo(level, state.player.x, state.player.y, frontierTarget.x, frontierTarget.y, allyPositions);
     if (path.length > 1) {
       const next = path[1];
-      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      if (!isAllyAt(state, next.x, next.y)) {
+        return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      }
     }
   }
 
@@ -197,10 +232,12 @@ export function agentDecideAction(state: GameState): AgentAction {
     if (state.player.x === stairsDown.x && state.player.y === stairsDown.y) {
       return { type: 'descend' }; // Nothing left to explore, go down
     }
-    const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
+    const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y, allyPositions);
     if (path.length > 1) {
       const next = path[1];
-      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      if (!isAllyAt(state, next.x, next.y)) {
+        return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
+      }
     }
   }
 
@@ -227,7 +264,7 @@ export function agentDecideAction(state: GameState): AgentAction {
     const ny = state.player.y + move.dy;
     if (nx >= 0 && nx < MAXX && ny >= 0 && ny < MAXY) {
       const cell = level.cells[nx][ny];
-      if (cell.object !== ObjectType.OWALL && !cell.monster) {
+      if (cell.object !== ObjectType.OWALL && !cell.monster && !isAllyAt(state, nx, ny)) {
         return { type: 'move', dx: move.dx, dy: move.dy };
       }
     }
@@ -564,7 +601,7 @@ function getBestBuffSpell(state: GameState): AgentAction | null {
 /**
  * Find path from point A to point B using BFS
  */
-function findPathTo(level: Level, fromX: number, fromY: number, toX: number, toY: number): Position[] {
+function findPathTo(level: Level, fromX: number, fromY: number, toX: number, toY: number, allySet?: Set<string>): Position[] {
   const visited = new Set<string>();
   const parent = new Map<string, Position>();
   const queue: Position[] = [{ x: fromX, y: fromY }];
@@ -602,6 +639,7 @@ function findPathTo(level: Level, fromX: number, fromY: number, toX: number, toY
 
       const cell = level.cells[next.x][next.y];
       if (cell.object === ObjectType.OWALL || cell.monster) continue;
+      if (allySet && allySet.has(key)) continue; // Don't path through allies
 
       visited.add(key);
       parent.set(key, current);

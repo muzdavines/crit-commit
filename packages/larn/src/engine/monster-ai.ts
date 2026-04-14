@@ -4,27 +4,74 @@
  */
 
 import { RNG } from './rng.js';
-import { GameState, Level, MonsterInstance, Position, MAXX, MAXY } from './types.js';
+import { GameState, PlayerState, Level, MonsterInstance, Position, MAXX, MAXY } from './types.js';
+
+/**
+ * Get all living players on the current floor
+ */
+function getLivingPlayersOnFloor(state: GameState): PlayerState[] {
+  const floor = state.players[0]?.currentLevel ?? 1;
+  return state.players.filter(p => p.hp > 0 && p.currentLevel === floor);
+}
+
+/**
+ * Find the nearest living player to a position (Chebyshev distance)
+ */
+function nearestPlayer(players: PlayerState[], x: number, y: number): Position {
+  let best: Position = { x: players[0]?.x ?? 0, y: players[0]?.y ?? 0 };
+  let bestDist = Infinity;
+  for (const p of players) {
+    const d = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
+    if (d < bestDist) { bestDist = d; best = { x: p.x, y: p.y }; }
+  }
+  return best;
+}
+
+/**
+ * Check distance to nearest player
+ */
+function distToNearestPlayer(players: PlayerState[], x: number, y: number): number {
+  let best = Infinity;
+  for (const p of players) {
+    const d = Math.max(Math.abs(p.x - x), Math.abs(p.y - y));
+    if (d < best) best = d;
+  }
+  return best;
+}
+
+/**
+ * Check if any living player has a hold/scare active
+ */
+function anyPlayerHasHold(players: PlayerState[]): boolean {
+  return players.some(p => p.holdmonst > 0);
+}
+function anyPlayerHasScare(players: PlayerState[]): boolean {
+  return players.some(p => p.scaremonst > 0);
+}
 
 /**
  * Move all monsters on the current level
  *
  * Behavior varies by monster intelligence:
- * - Smart (intelligence > 10): Pathfind toward player using BFS proximity ripple
+ * - Smart (intelligence > 10): Pathfind toward nearest player using BFS proximity ripple
  * - Dumb (intelligence <= 10): Random adjacent movement
  * - Half-speed: Only move on even turns
  * - Stealth: Don't move unless awake
  * - Held: Don't move
- * - Scared: Move away from player
+ * - Scared: Move away from nearest player
  */
 export function moveMonsters(gameState: GameState, rng: RNG): void {
-  const level = gameState.levels[gameState.player.currentLevel];
+  const level = gameState.levels[gameState.players[0]?.currentLevel ?? 1];
   if (!level) return;
 
-  const playerPos = { x: gameState.player.x, y: gameState.player.y };
+  const alivePlayers = getLivingPlayersOnFloor(gameState);
+  if (alivePlayers.length === 0) return;
 
-  // Build proximity map for smart pathfinding
-  const proximityMap = buildProximityMap(level, playerPos.x, playerPos.y);
+  // Build multi-source proximity map from ALL living player positions
+  const proximityMap = buildProximityMapMulti(level, alivePlayers);
+
+  const hasHold = anyPlayerHasHold(alivePlayers);
+  const hasScare = anyPlayerHasScare(alivePlayers);
 
   // Iterate all cells on the level
   for (let x = 0; x < MAXX; x++) {
@@ -32,49 +79,41 @@ export function moveMonsters(gameState: GameState, rng: RNG): void {
       const monster = level.cells[x][y]?.monster;
       if (!monster) continue;
 
-      // Check hold/scared status
-      if (gameState.player.holdmonst > 0 && isMonsterHeld(monster)) {
-        continue; // Don't move held monsters
-      }
-
-      if (gameState.player.scaremonst > 0) {
-        moveMonsterAwayFromPlayer(monster, playerPos, level, rng);
+      // Check hold status (any player's hold spell affects monsters)
+      if (hasHold && isMonsterHeld(monster)) {
         continue;
       }
 
-      // Check stealth (don't move if asleep and undetected)
-      if (monster.def.stealth && !monster.awake) {
+      // Check scare (flee from nearest player)
+      if (hasScare) {
+        const nearest = nearestPlayer(alivePlayers, monster.x, monster.y);
+        moveMonsterAwayFromPlayer(monster, nearest, level, rng);
         continue;
       }
 
-      // Half-speed check: only move on even turns
-      if (monster.def.halfSpeed && gameState.turnCount % 2 !== 0) {
-        continue;
-      }
+      // Check stealth
+      if (monster.def.stealth && !monster.awake) continue;
 
-      // Check if monster is adjacent to player
-      const distance = Math.max(
-        Math.abs(monster.x - playerPos.x),
-        Math.abs(monster.y - playerPos.y)
-      );
+      // Half-speed
+      if (monster.def.halfSpeed && gameState.turnCount % 2 !== 0) continue;
 
-      if (distance === 1) {
-        // Adjacent to player: attack instead of move
-        monster.awake = true; // Wake up stealth monsters
+      // Check if adjacent to ANY player
+      const distNearest = distToNearestPlayer(alivePlayers, monster.x, monster.y);
+
+      if (distNearest === 1) {
+        monster.awake = true;
         continue; // Caller handles attacks
       }
 
       // Move based on intelligence
       if (monster.def.intelligence > 10) {
-        // Smart: pathfind toward player using proximity map
         moveMonsterTowardPlayer(monster, proximityMap, level, rng);
       } else {
-        // Dumb: random adjacent movement
         moveMonsterRandomly(monster, level, rng);
       }
 
-      // Update awake status (become aware of player if nearby)
-      if (distance < 5) {
+      // Wake up if near any player
+      if (distNearest < 5) {
         monster.awake = true;
       }
     }
@@ -82,17 +121,29 @@ export function moveMonsters(gameState: GameState, rng: RNG): void {
 }
 
 /**
- * Build a BFS proximity map for pathfinding
- *
- * Each cell contains the distance to the player, or 127 for walls/obstacles
+ * Build a BFS proximity map from a single source (kept for external callers like agent-ai).
  */
 export function buildProximityMap(level: Level, playerX: number, playerY: number): number[][] {
+  return buildProximityMapMulti(level, [{ x: playerX, y: playerY } as any]);
+}
+
+/**
+ * Build a multi-source BFS proximity map for pathfinding.
+ * Starts BFS from ALL player positions simultaneously.
+ * Each cell gets the distance to the NEAREST player, or 127 for walls/obstacles.
+ */
+export function buildProximityMapMulti(level: Level, sources: Array<{ x: number; y: number }>): number[][] {
   const map: number[][] = Array.from({ length: MAXX }, () =>
     Array(MAXY).fill(127)
   );
 
-  const queue: Position[] = [{ x: playerX, y: playerY }];
-  map[playerX][playerY] = 0;
+  const queue: Position[] = [];
+  for (const src of sources) {
+    if (src.x >= 0 && src.x < MAXX && src.y >= 0 && src.y < MAXY) {
+      queue.push({ x: src.x, y: src.y });
+      map[src.x][src.y] = 0;
+    }
+  }
 
   let qIdx = 0;
   while (qIdx < queue.length) {

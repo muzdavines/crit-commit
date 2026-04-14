@@ -33,9 +33,13 @@ import { MONSTERS } from '../data/monsters.js';
 // Helper to create a test player
 function createTestPlayer(overrides?: Partial<PlayerState>): PlayerState {
   const player: PlayerState = {
+    id: 'test-player',
+    name: 'Test Hero',
+    partyIndex: 0,
     x: 33,
     y: 8,
     currentLevel: 1,
+    waitingAtStairs: false,
     strength: 10,
     intelligence: 10,
     wisdom: 10,
@@ -126,6 +130,8 @@ function createTestGameState(player?: PlayerState): GameState {
     seed: 12345,
     levels,
     player: testPlayer,
+    players: [testPlayer],
+    activePlayerIdx: 0,
     turnCount: 0,
     rng,
     spheres: [],

@@ -29,7 +29,7 @@ type Screen =
   | { id: 'tavern' }
   | { id: 'records'; tab: 'leaderboards' | 'history' | 'deaths' }
   | { id: 'upgrades' }
-  | { id: 'dungeon-select' }
+  | { id: 'dungeon-select'; selectedIds: Set<string> }
   | { id: 'confirm-reset' }
   | { id: 'encounter'; agentIndex: number }
   | { id: 'encounter-outcome'; agentIndex: number; outcomeText: string; rewards: string[] }
@@ -198,7 +198,7 @@ export class TownUI {
         this.screen = { id: 'upgrades' };
         break;
       case 'D':
-        this.screen = { id: 'dungeon-select' };
+        this.screen = { id: 'dungeon-select', selectedIds: new Set() };
         break;
       case 'R':
         this.screen = { id: 'confirm-reset' };
@@ -531,19 +531,43 @@ export class TownUI {
   }
 
   private handleDungeonSelectInput(key: string): void {
+    const dungeonScreen = this.screen as { id: 'dungeon-select'; selectedIds: Set<string> };
     if (key === 'B') {
       this.screen = { id: 'hub' };
       this.render();
       return;
     }
-    const idx = parseInt(key) - 1;
+
     const idleAgents = this.state.agents.filter(a => a.status === AgentStatus.IDLE);
+
+    // Toggle agent selection (1-9)
+    const idx = parseInt(key) - 1;
     if (idx >= 0 && idx < idleAgents.length) {
       const agent = idleAgents[idx];
-      agent.status = AgentStatus.IN_DUNGEON;
-      agent.lastRunTime = Date.now();
+      if (dungeonScreen.selectedIds.has(agent.id)) {
+        dungeonScreen.selectedIds.delete(agent.id);
+      } else if (dungeonScreen.selectedIds.size < 3) {
+        dungeonScreen.selectedIds.add(agent.id);
+      } else {
+        this.showMessage('Maximum party size is 3!', 'red');
+      }
+      this.render();
+      return;
+    }
+
+    // G = GO! Launch the run with selected agents
+    if (key === 'G' && dungeonScreen.selectedIds.size > 0) {
+      const selectedAgents = this.state.agents.filter(a => dungeonScreen.selectedIds.has(a.id));
+      for (const agent of selectedAgents) {
+        agent.status = AgentStatus.IN_DUNGEON;
+        agent.lastRunTime = Date.now();
+      }
       saveTownState(this.state);
-      window.location.href = `index.html?agent=${agent.id}`;
+
+      // Build URL with all agent IDs
+      const params = selectedAgents.map(a => `agent=${a.id}`).join('&');
+      window.location.href = `index.html?${params}`;
+      return;
     }
   }
 
@@ -565,27 +589,46 @@ export class TownUI {
 
   private renderDungeonSelect(): string[] {
     const lines: string[] = [];
+    const dungeonScreen = this.screen as { id: 'dungeon-select'; selectedIds: Set<string> };
     const idleAgents = this.state.agents.filter(a => a.status === AgentStatus.IDLE);
+    const selected = dungeonScreen.selectedIds;
 
     lines.push(span('', 'dark'));
-    lines.push(span('  ╔══════════════════════════════════════╗', 'bright-cyan'));
-    lines.push(span('  ║', 'bright-cyan') + span('     SELECT AGENT FOR DUNGEON RUN     ', 'bright-white', true) + span('║', 'bright-cyan'));
-    lines.push(span('  ╚══════════════════════════════════════╝', 'bright-cyan'));
+    lines.push(span('  ╔══════════════════════════════════════════╗', 'bright-cyan'));
+    lines.push(span('  ║', 'bright-cyan') + span('      ASSEMBLE YOUR DUNGEON PARTY        ', 'bright-white', true) + span('║', 'bright-cyan'));
+    lines.push(span('  ║', 'bright-cyan') + span('     Toggle agents (1-9) then [G]o!      ', 'gray') + span('║', 'bright-cyan'));
+    lines.push(span('  ╚══════════════════════════════════════════╝', 'bright-cyan'));
     lines.push('');
 
     if (idleAgents.length === 0) {
       lines.push(span('  No agents available! They are all deployed or recovering.', 'bright-red'));
     } else {
       idleAgents.forEach((agent, i) => {
-        lines.push(span(`    [`, 'gray') + span(String(i + 1), 'bright-yellow', true) + span(`] `, 'gray')
-          + span(agent.name, 'bright-white', true) + span(` — ${agent.class} Lv.${agent.level}`, 'cyan'));
+        const isSelected = selected.has(agent.id);
+        const check = isSelected ? '✓' : ' ';
+        const nameColor = isSelected ? 'bright-green' : 'bright-white';
+        const checkColor = isSelected ? 'bright-green' : 'dark';
+        lines.push(
+          span(`    [`, 'gray') + span(String(i + 1), 'bright-yellow', true) + span(`] `, 'gray')
+          + span(`[${check}] `, checkColor as any)
+          + span(agent.name, nameColor as any, isSelected)
+          + span(` — ${agent.class} Lv.${agent.level}`, 'cyan')
+        );
       });
     }
 
     lines.push('');
+    if (selected.size > 0) {
+      const names = this.state.agents.filter(a => selected.has(a.id)).map(a => a.name);
+      lines.push(span(`  Party (${selected.size}/3): `, 'gray') + span(names.join(', '), 'bright-green', true));
+      lines.push('');
+      lines.push(span('  [', 'gray') + span('G', 'bright-green', true) + span('] GO! — Enter the Caverns', 'bright-green'));
+    } else {
+      lines.push(span('  Select 1-3 agents to form a party.', 'dark'));
+    }
     lines.push(span('  [', 'gray') + span('B', 'bright-yellow', true) + span('] Back to town', 'gray'));
     lines.push('');
-    lines.push(span('  ► ', 'bright-green') + span('Choose an agent...', 'bright-white'));
+    lines.push(span('  ► ', 'bright-green') + span('Toggle agents with 1-9, then G to go...', 'bright-white'));
 
     return lines;
   }

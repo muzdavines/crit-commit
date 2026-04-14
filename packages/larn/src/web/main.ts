@@ -3,9 +3,9 @@
  * Wires together the game engine, playback controller, renderers, and terminal
  */
 
-import { runGame } from '../engine/game.js';
+import { runGame, PartyMemberDef } from '../engine/game.js';
 import { RunResult } from '../engine/types.js';
-import { renderLevel } from '../renderer/ascii.js';
+import { renderLevel, PartyRenderPos } from '../renderer/ascii.js';
 import { renderHUD } from '../renderer/hud.js';
 import { EventLog } from '../renderer/log.js';
 import { PlaybackController } from '../runner/playback.js';
@@ -217,31 +217,43 @@ function startNewRun(): void {
   const logEl = document.getElementById('event-log');
   if (logEl) logEl.innerHTML = '';
 
-  // Load agent base stats and equipment if deploying from town
+  // Build party from URL params — supports ?agent=id1&agent=id2&agent=id3
+  const agentIds = urlParams.getAll('agent');
+  let party: PartyMemberDef[] | undefined;
   let agentBaseStats: import('../engine/types.js').AgentBaseStats | undefined;
   let agentEquipment: import('../engine/game.js').RunGameOptions['agentEquipment'];
-  if (activeAgentId) {
+
+  if (agentIds.length > 1) {
+    // Party mode: multiple agents
     const townState = loadTownState();
-    const agent = townState.agents.find(a => a.id === activeAgentId);
-    if (agent?.baseStats) {
-      agentBaseStats = {
-        ...agent.baseStats,
-        level: agent.level,
-        experience: agent.experience,
+    party = agentIds.map(id => {
+      const agent = townState.agents.find(a => a.id === id);
+      return {
+        id,
+        name: agent?.name ?? id,
+        baseStats: agent?.baseStats ? { ...agent.baseStats, level: agent.level, experience: agent.experience } : undefined,
+        equipment: agent?.equipment ?? undefined,
       };
+    });
+    console.log(`Starting PARTY run with ${party.length} agents, seed ${currentSeed}...`);
+  } else if (agentIds.length === 1) {
+    // Solo mode (backward compat)
+    const townState = loadTownState();
+    const agent = townState.agents.find(a => a.id === agentIds[0]);
+    if (agent?.baseStats) {
+      agentBaseStats = { ...agent.baseStats, level: agent.level, experience: agent.experience };
     }
-    if (agent?.equipment) {
-      agentEquipment = agent.equipment;
-    }
+    if (agent?.equipment) agentEquipment = agent.equipment;
+    console.log(`Starting solo run with seed ${currentSeed}...`);
   }
 
   // Run the game simulation
-  console.log(`Starting run with seed ${currentSeed}...`);
   const runResult = runGame(currentSeed, {
     storeSnapshots: true,
     upgradeBonuses: activeBonuses,
     agentBaseStats,
     agentEquipment,
+    party,
   });
 
   // Create playback controller
@@ -383,8 +395,20 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
     },
   };
 
+  // Build party positions for multi-player rendering
+  let partyRenderPositions: PartyRenderPos[] | undefined;
+  if (entry.partyPositions && entry.partyPositions.length > 1) {
+    const PARTY_CHARS = ['@', '2', '3'];
+    partyRenderPositions = entry.partyPositions.map((pp, i) => ({
+      x: pp.x,
+      y: pp.y,
+      char: PARTY_CHARS[i] ?? String(i + 1),
+      alive: pp.hp > 0,
+    }));
+  }
+
   // Render map from actual snapshot
-  const mapLines = renderLevel(level, entry.playerPos.x, entry.playerPos.y, true);
+  const mapLines = renderLevel(level, entry.playerPos.x, entry.playerPos.y, true, partyRenderPositions);
 
   // Render HUD with real stats
   const hudLines = renderHUD(gameState);
@@ -508,47 +532,81 @@ function animateSpellFlash(
 function renderFinish(runResult: any): void {
   if (!terminalRenderer) return;
 
-  // Update town state with run results
-  if (activeAgentId) {
+  const agentIds = urlParams.getAll('agent');
+  const goldMultiplier = activeBonuses?.goldMultiplier ?? 1;
+
+  // Update town state with run results for each agent
+  if (agentIds.length > 0) {
     const townState = loadTownState();
-    const goldMultiplier = activeBonuses?.goldMultiplier ?? 1;
-    const rawGold = runResult.goldCollected || 0;
-    const finalGold = Math.floor(rawGold * goldMultiplier);
-    recordRunResult(townState, activeAgentId, {
-      seed: runResult.seed,
-      floorsReached: runResult.floorsReached,
-      turnsElapsed: runResult.turnsElapsed,
-      monstersKilled: runResult.monstersKilled,
-      goldCollected: finalGold,
-      causeOfDeath: runResult.causeOfDeath,
-      timestamp: Date.now(),
-    });
-    // Update displayed gold with multiplier
-    runResult.goldCollected = finalGold;
+
+    if (runResult.partyResults && runResult.partyResults.length > 1) {
+      // Party mode: record per-agent results
+      for (const pr of runResult.partyResults) {
+        const finalGold = Math.floor(pr.goldCollected * goldMultiplier);
+        recordRunResult(townState, pr.id, {
+          seed: runResult.seed,
+          floorsReached: pr.floorsReached,
+          turnsElapsed: runResult.turnsElapsed,
+          monstersKilled: pr.monstersKilled,
+          goldCollected: finalGold,
+          causeOfDeath: pr.causeOfDeath,
+          timestamp: Date.now(),
+        });
+      }
+      runResult.goldCollected = Math.floor(runResult.goldCollected * goldMultiplier);
+    } else {
+      // Solo mode
+      const rawGold = runResult.goldCollected || 0;
+      const finalGold = Math.floor(rawGold * goldMultiplier);
+      recordRunResult(townState, agentIds[0], {
+        seed: runResult.seed,
+        floorsReached: runResult.floorsReached,
+        turnsElapsed: runResult.turnsElapsed,
+        monstersKilled: runResult.monstersKilled,
+        goldCollected: finalGold,
+        causeOfDeath: runResult.causeOfDeath,
+        timestamp: Date.now(),
+      });
+      runResult.goldCollected = finalGold;
+    }
   }
 
-  const summary = [
+  // Build summary
+  const summary: string[] = [
     '',
     '═══════════════════════════════════════════════════════════════════',
-    '                        ⚰ YOU HAVE DIED ⚰',
-    '═══════════════════════════════════════════════════════════════════',
-    '',
-    `Cause: ${runResult.causeOfDeath}`,
-    `Floors Reached: ${runResult.floorsReached}`,
-    `Turns Elapsed: ${runResult.turnsElapsed}`,
-    `Monsters Killed: ${runResult.monstersKilled}`,
-    `Gold Collected: ${runResult.goldCollected || 0}`,
-    '',
-    activeAgentId
-      ? 'Your agent has been returned to town.'
-      : '',
-    'Click "Start Run" for another go, or return to Town.',
-    '',
   ];
 
-  terminalRenderer.renderFrame(summary, [], []);
+  if (runResult.partyResults && runResult.partyResults.length > 1) {
+    summary.push('                     ⚔ PARTY RUN COMPLETE ⚔');
+    summary.push('═══════════════════════════════════════════════════════════════════');
+    summary.push('');
+    summary.push(`  Result: ${runResult.causeOfDeath}`);
+    summary.push(`  Floors Reached: ${runResult.floorsReached}  |  Turns: ${runResult.turnsElapsed}`);
+    summary.push(`  Total Kills: ${runResult.monstersKilled}  |  Total Gold: ${runResult.goldCollected || 0}`);
+    summary.push('');
+    summary.push('  ── Party Breakdown ──');
+    for (const pr of runResult.partyResults) {
+      const status = pr.causeOfDeath === 'survived' ? '  ALIVE' : '  DEAD';
+      summary.push(`  ${pr.name}: ${pr.monstersKilled} kills, ${pr.goldCollected}g, floor ${pr.floorsReached} ${status}`);
+    }
+  } else {
+    summary.push('                        ⚰ YOU HAVE DIED ⚰');
+    summary.push('═══════════════════════════════════════════════════════════════════');
+    summary.push('');
+    summary.push(`  Cause: ${runResult.causeOfDeath}`);
+    summary.push(`  Floors Reached: ${runResult.floorsReached}`);
+    summary.push(`  Turns Elapsed: ${runResult.turnsElapsed}`);
+    summary.push(`  Monsters Killed: ${runResult.monstersKilled}`);
+    summary.push(`  Gold Collected: ${runResult.goldCollected || 0}`);
+  }
 
-  // Update button state
+  summary.push('');
+  summary.push(agentIds.length > 0 ? '  Your agents have been returned to town.' : '');
+  summary.push('  Click "Start Run" for another go, or return to Town.');
+  summary.push('');
+
+  terminalRenderer.renderFrame(summary, [], []);
   updateButtonState(false);
 }
 

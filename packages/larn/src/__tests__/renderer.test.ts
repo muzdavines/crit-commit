@@ -42,9 +42,13 @@ function createTestLevel(): Level {
  */
 function createTestPlayer(): PlayerState {
   return {
+    id: 'test-player',
+    name: 'Test Hero',
+    partyIndex: 0,
     x: 5,
     y: 5,
     currentLevel: 0,
+    waitingAtStairs: false,
     strength: 12,
     intelligence: 10,
     wisdom: 11,
@@ -134,10 +138,13 @@ describe('Renderer: ASCII Level Rendering', () => {
 
 describe('Renderer: HUD Rendering', () => {
   it('should render HUD with 4 lines', () => {
+    const _p = createTestPlayer();
     const state: GameState = {
       seed: 1,
       levels: [createTestLevel()],
-      player: createTestPlayer(),
+      player: _p,
+      players: [_p],
+      activePlayerIdx: 0,
       turnCount: 0,
       rng: null as any,
       spheres: [],
@@ -150,10 +157,13 @@ describe('Renderer: HUD Rendering', () => {
   });
 
   it('should include player stats in HUD', () => {
+    const _p = createTestPlayer();
     const state: GameState = {
       seed: 1,
       levels: [createTestLevel()],
-      player: createTestPlayer(),
+      player: _p,
+      players: [_p],
+      activePlayerIdx: 0,
       turnCount: 0,
       rng: null as any,
       spheres: [],
@@ -169,10 +179,13 @@ describe('Renderer: HUD Rendering', () => {
   });
 
   it('should display active status effects', () => {
+    const _p = createTestPlayer();
     const state: GameState = {
       seed: 1,
       levels: [createTestLevel()],
-      player: createTestPlayer(),
+      player: _p,
+      players: [_p],
+      activePlayerIdx: 0,
       turnCount: 0,
       rng: null as any,
       spheres: [],

@@ -6,23 +6,46 @@
 import { Level, Cell, MAXX, MAXY, ObjectType, MonsterInstance } from '../engine/types.js';
 import { MONSTERS, getMonsterByType } from '../data/monsters.js';
 
+/** Party member position for multi-player rendering */
+export interface PartyRenderPos {
+  x: number;
+  y: number;
+  char: string; // '@', '2', '3' etc.
+  alive: boolean;
+}
+
 /**
  * Render a dungeon level as ASCII art
  * Returns MAXY lines of MAXX characters each
  *
  * @param level The dungeon level to render
- * @param playerX Player X position
- * @param playerY Player Y position
+ * @param playerX Primary player X position
+ * @param playerY Primary player Y position
  * @param fogOfWar If true, only render cells marked as known
+ * @param partyPositions Optional array of party member positions for multi-player rendering
  * @returns Array of MAXY strings, each MAXX chars wide
  */
 export function renderLevel(
   level: Level,
   playerX: number,
   playerY: number,
-  fogOfWar: boolean = true
+  fogOfWar: boolean = true,
+  partyPositions?: PartyRenderPos[],
 ): string[] {
   const lines: string[] = [];
+
+  // Build a lookup map for party positions
+  const partyMap = new Map<string, string>();
+  if (partyPositions && partyPositions.length > 0) {
+    for (const pp of partyPositions) {
+      if (pp.alive) {
+        partyMap.set(`${pp.x},${pp.y}`, pp.char);
+      }
+    }
+  } else {
+    // Solo mode — just the primary player
+    partyMap.set(`${playerX},${playerY}`, '@');
+  }
 
   for (let y = 0; y < MAXY; y++) {
     let line = '';
@@ -35,9 +58,10 @@ export function renderLevel(
         continue;
       }
 
-      // Player always visible at their position, bright white
-      if (x === playerX && y === playerY) {
-        line += '@';
+      // Check for party member at this position
+      const partyChar = partyMap.get(`${x},${y}`);
+      if (partyChar) {
+        line += partyChar;
         continue;
       }
 

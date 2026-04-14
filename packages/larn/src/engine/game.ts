@@ -5,7 +5,7 @@
 
 import { RNG } from './rng.js';
 import { generateAllLevels } from './dungeon.js';
-import { GameState, PlayerState, Level, RunResult, TurnLogEntry, MAXX, MAXY, MAXLEVEL, TOTALLEVELS, MAXINVEN, SpellId, ObjectType } from './types.js';
+import { GameState, PlayerState, Level, RunResult, TurnLogEntry, ItemInstance, MAXX, MAXY, MAXLEVEL, TOTALLEVELS, MAXINVEN, SpellId, ObjectType } from './types.js';
 import { agentDecideAction, AgentAction, resetInteractionTracking } from './agent-ai.js';
 import { moveMonsters } from './monster-ai.js';
 import { tickStatusEffects } from './status.js';
@@ -40,222 +40,414 @@ function getSpellChar(spellId: number): string {
   }
 }
 
+/** Equipment loadout from town */
+export interface AgentEquipment {
+  weapon: import('./types.js').ItemInstance | null;
+  armor: import('./types.js').ItemInstance | null;
+  shield: import('./types.js').ItemInstance | null;
+  ring: import('./types.js').ItemInstance | null;
+}
+
+/** A party member definition for multi-agent runs */
+export interface PartyMemberDef {
+  id: string;
+  name: string;
+  baseStats?: AgentBaseStats;
+  equipment?: AgentEquipment;
+}
+
 /** Options for runGame */
 export interface RunGameOptions {
   /** Store full map snapshots and player state each turn (needed for playback, costs memory) */
   storeSnapshots?: boolean;
   /** Village upgrade bonuses to apply at run start */
   upgradeBonuses?: UpgradeBonuses;
-  /** Agent's persistent base stats (if provided, overrides default starting stats) */
+  /** Agent's persistent base stats (if provided, overrides default starting stats) — solo mode */
   agentBaseStats?: AgentBaseStats;
-  /** Agent's town equipment to carry into the dungeon */
-  agentEquipment?: {
-    weapon: import('./types.js').ItemInstance | null;
-    armor: import('./types.js').ItemInstance | null;
-    shield: import('./types.js').ItemInstance | null;
-    ring: import('./types.js').ItemInstance | null;
-  };
+  /** Agent's town equipment to carry into the dungeon — solo mode */
+  agentEquipment?: AgentEquipment;
+  /** Party mode: 2-3 agents entering the same dungeon together */
+  party?: PartyMemberDef[];
 }
 
 /**
- * Run a complete game simulation with given seed
+ * Run a complete game simulation with given seed.
+ * Supports solo (1 player) and party (2-3 players) modes.
  */
 export function runGame(seed: number, options?: RunGameOptions): RunResult {
   const rng = new RNG(seed);
   resetInteractionTracking();
 
-  // Initialize game state
-  const baseStats = options?.agentBaseStats;
+  // Build party members
+  const partyDefs = options?.party ?? [{
+    id: 'player-0',
+    name: 'Hero',
+    baseStats: options?.agentBaseStats,
+    equipment: options?.agentEquipment,
+  }];
+
+  const players: PlayerState[] = partyDefs.map((def, idx) =>
+    createInitialPlayer(def.id, def.name, idx, def.baseStats, def.equipment)
+  );
+
+  // Initialize game state — player pointer starts at players[0]
   const state: GameState = {
     seed,
     levels: generateAllLevels(rng) as (Level | null)[],
-    player: createInitialPlayer(baseStats, options?.agentEquipment),
+    player: players[0],
+    players,
+    activePlayerIdx: 0,
     turnCount: 0,
     rng,
     spheres: [],
     killCount: 0,
   };
 
-  // Place player at entrance on level 1
+  // Per-player kill counters for party results
+  const playerKills: number[] = players.map(() => 0);
+
+  // Place all players at/near entrance on level 1
   const level1 = state.levels[1];
   if (level1) {
-    let placed = false;
-    // Find entrance or empty spot
-    for (let x = 0; x < 67; x++) {
-      for (let y = 0; y < 17; y++) {
+    // Find entrance
+    let entranceX = -1, entranceY = -1;
+    for (let x = 0; x < MAXX; x++) {
+      for (let y = 0; y < MAXY; y++) {
         if (level1.cells[x][y].object === ObjectType.OENTRANCE) {
-          state.player.x = x;
-          state.player.y = y;
-          state.player.currentLevel = 1;
-          placed = true;
+          entranceX = x;
+          entranceY = y;
           break;
         }
       }
-      if (placed) break;
+      if (entranceX >= 0) break;
     }
 
-    // If no entrance, find empty floor tile
-    if (!placed) {
-      for (let x = 0; x < 67; x++) {
-        for (let y = 0; y < 17; y++) {
+    // Fallback: find empty floor tile
+    if (entranceX < 0) {
+      for (let x = 0; x < MAXX; x++) {
+        for (let y = 0; y < MAXY; y++) {
           if (level1.cells[x][y].object === ObjectType.OFLOOR && !level1.cells[x][y].monster) {
-            state.player.x = x;
-            state.player.y = y;
-            state.player.currentLevel = 1;
-            placed = true;
+            entranceX = x;
+            entranceY = y;
             break;
           }
         }
-        if (placed) break;
+        if (entranceX >= 0) break;
       }
+    }
+
+    // Place each player near the entrance — spread them out slightly
+    for (let pi = 0; pi < players.length; pi++) {
+      if (pi === 0) {
+        players[pi].x = entranceX;
+        players[pi].y = entranceY;
+      } else {
+        // Find an adjacent open cell for additional party members
+        const placed = placeNear(level1, entranceX, entranceY, players, pi);
+        if (!placed) {
+          // Fallback: same tile (shouldn't happen with typical maps)
+          players[pi].x = entranceX;
+          players[pi].y = entranceY;
+        }
+      }
+      players[pi].currentLevel = 1;
     }
   }
 
-  // Recalculate stats
-  recalcStats(state.player);
+  // Recalculate stats for all players
+  for (const p of players) recalcStats(p);
 
   const storeSnapshots = options?.storeSnapshots ?? false;
   const upgradeBonuses = options?.upgradeBonuses;
+  const isPartyMode = players.length > 1;
 
   // Game loop
   const log: TurnLogEntry[] = [];
   const upgradeEvents: string[] = [];
   let causeOfDeath = 'unknown';
 
-  // Apply village upgrade bonuses before the run starts
+  // Apply village upgrade bonuses to all players
   if (upgradeBonuses) {
-    const events = applyUpgradeBonuses(state.player, upgradeBonuses, rng);
-    upgradeEvents.push(...events);
-    recalcStats(state.player); // Recalc after equipment bonuses
-  }
-
-  // Reveal cells around the player's starting position
-  {
-    const startLevel = state.levels[state.player.currentLevel];
-    if (startLevel) {
-      const revealRadius = upgradeBonuses?.revealRadius ?? 3;
-      applyWatchtowerReveal(startLevel, state.player.x, state.player.y, revealRadius);
+    for (const p of players) {
+      const events = applyUpgradeBonuses(p, upgradeBonuses, rng);
+      upgradeEvents.push(...events);
+      recalcStats(p);
     }
   }
 
-  while (state.turnCount < MAX_TURNS && state.player.hp > 0) {
+  // Reveal around each player's starting position
+  {
+    const startLevel = state.levels[players[0].currentLevel];
+    if (startLevel) {
+      const revealRadius = upgradeBonuses?.revealRadius ?? 3;
+      for (const p of players) {
+        applyWatchtowerReveal(startLevel, p.x, p.y, revealRadius);
+      }
+    }
+  }
+
+  // Helper: check if any party member is still alive
+  const anyAlive = () => players.some(p => p.hp > 0);
+
+  while (state.turnCount < MAX_TURNS && anyAlive()) {
     state.turnCount++;
-    const level = state.levels[state.player.currentLevel];
+    const level = state.levels[players[0].currentLevel];
     if (!level) break;
 
-    // Record initial state
-    const initialHP = state.player.hp;
-    const initialPos = { x: state.player.x, y: state.player.y };
     const turnEvents: string[] = [];
 
-    // Inject upgrade events into the first turn's log
+    // Inject upgrade events into the first turn
     if (state.turnCount === 1 && upgradeEvents.length > 0) {
       turnEvents.push(...upgradeEvents);
     }
 
-    // Agent decides action
-    const action = agentDecideAction(state);
+    let roundAction = '';
 
-    // Execute action
-    const actionResult = executeAction(state, action, rng, turnEvents);
+    // ── PLAYER SUB-TURNS ──────────────────────────────────
+    // Each living player takes one action per round, in order.
+    for (let pi = 0; pi < players.length; pi++) {
+      const p = players[pi];
+      if (p.hp <= 0) continue; // Dead players don't act
 
-    // Reveal cells around the player after movement
-    revealAroundPlayer(level, state.player.x, state.player.y);
+      // Swap the active player pointer — all existing code reads state.player
+      state.activePlayerIdx = pi;
+      state.player = p;
 
-    // Process monster movement and attacks
+      const action = agentDecideAction(state);
+      const actionResult = executeAction(state, action, rng, turnEvents);
+
+      // Track kills per player
+      if (actionResult.description.startsWith('killed') || actionResult.description.includes('→ killed')) {
+        playerKills[pi]++;
+      }
+
+      revealAroundPlayer(level, p.x, p.y);
+
+      // Status effects per player
+      const statusEvents = tickStatusEffects(p, rng);
+      turnEvents.push(...statusEvents);
+
+      if (pi === 0) {
+        roundAction = actionResult.description;
+      }
+
+      // Attach spell effect from first player's action
+      if (pi === 0 && actionResult.spellEffect) {
+        (turnEvents as any).__spellEffect = actionResult.spellEffect;
+      }
+    }
+
+    // ── STAIR SYNC CHECK ──────────────────────────────────
+    // If all alive players are waiting at stairs, descend everyone together
+    if (isPartyMode) {
+      const alive = players.filter(p => p.hp > 0);
+      const allWaiting = alive.length > 0 && alive.every(p => p.waitingAtStairs);
+      if (allWaiting) {
+        const floorBefore = alive[0].currentLevel;
+        if (floorBefore < TOTALLEVELS - 1) {
+          const newFloor = floorBefore + 1;
+          const newLevel = state.levels[newFloor];
+          if (newLevel) {
+            // Find stairs up on new level for placement
+            let stairUpX = -1, stairUpY = -1;
+            for (let x = 0; x < MAXX; x++) {
+              for (let y = 0; y < MAXY; y++) {
+                if (newLevel.cells[x][y].object === ObjectType.OSTAIRSUP) {
+                  stairUpX = x;
+                  stairUpY = y;
+                  break;
+                }
+              }
+              if (stairUpX >= 0) break;
+            }
+
+            // Move all alive players to the new floor
+            for (let pi = 0; pi < alive.length; pi++) {
+              alive[pi].currentLevel = newFloor;
+              alive[pi].waitingAtStairs = false;
+              if (pi === 0) {
+                alive[pi].x = stairUpX >= 0 ? stairUpX : alive[pi].x;
+                alive[pi].y = stairUpY >= 0 ? stairUpY : alive[pi].y;
+              } else {
+                // Place near the stairs
+                if (stairUpX >= 0) {
+                  const placed = placeNear(newLevel, stairUpX, stairUpY, players, players.indexOf(alive[pi]));
+                  if (!placed) {
+                    alive[pi].x = stairUpX;
+                    alive[pi].y = stairUpY;
+                  }
+                }
+              }
+            }
+            turnEvents.push(`[FLOOR] Party descended to floor ${newFloor}`);
+          }
+        }
+      }
+    }
+
+    // ── MONSTER PHASE ─────────────────────────────────────
+    // Monsters move once per round, then attack all adjacent players
     moveMonsters(state, rng);
-    processMonsterAttacks(state, rng, turnEvents);
 
-    // Process status effects
-    const statusEvents = tickStatusEffects(state.player, rng);
-    turnEvents.push(...statusEvents);
+    // Process monster attacks against ALL living players
+    for (let pi = 0; pi < players.length; pi++) {
+      const p = players[pi];
+      if (p.hp <= 0) continue;
+      state.activePlayerIdx = pi;
+      state.player = p;
+      processMonsterAttacks(state, rng, turnEvents);
+    }
 
-    // Check for level changes
-    if (state.player.currentLevel >= TOTALLEVELS) {
+    // Reset pointer to player 0 for log entries
+    state.activePlayerIdx = 0;
+    state.player = players[0];
+
+    // Check for escape
+    if (players[0].currentLevel >= TOTALLEVELS) {
       causeOfDeath = 'escaped the dungeon';
       break;
     }
 
-    // Log turn (snapshots are expensive — only store when needed for playback)
+    // ── LOG THE ROUND ─────────────────────────────────────
+    const primary = players[0];
     const logEntry: TurnLogEntry = {
       turn: state.turnCount,
-      playerPos: { x: state.player.x, y: state.player.y },
-      playerHP: state.player.hp,
-      playerMana: state.player.spells,
-      playerLevel: state.player.level,
-      currentFloor: state.player.currentLevel,
-      action: actionResult.description,
+      playerPos: { x: primary.x, y: primary.y },
+      playerHP: primary.hp,
+      playerMana: primary.spells,
+      playerLevel: primary.level,
+      currentFloor: primary.currentLevel,
+      action: roundAction,
       events: turnEvents,
     };
 
-    // Attach spell visual effect if present
-    if (actionResult.spellEffect) {
-      (logEntry as any).spellEffect = actionResult.spellEffect;
+    // Attach spell visual effect
+    if ((turnEvents as any).__spellEffect) {
+      (logEntry as any).spellEffect = (turnEvents as any).__spellEffect;
+      delete (turnEvents as any).__spellEffect;
+    }
+
+    // Party positions for multi-player rendering
+    if (isPartyMode) {
+      logEntry.partyPositions = players.map(p => ({
+        id: p.id,
+        name: p.name,
+        x: p.x,
+        y: p.y,
+        hp: p.hp,
+        hpMax: p.hpMax,
+        waitingAtStairs: p.waitingAtStairs,
+      }));
     }
 
     if (storeSnapshots) {
-      // Store map snapshot every 5 turns to keep memory manageable
       if (state.turnCount % 5 === 1 || state.turnCount === 1) {
         logEntry.mapSnapshot = copyMapSnapshot(level);
       }
       logEntry.playerState = {
-        hpMax: state.player.hpMax,
-        spellsMax: state.player.spellsMax,
-        experience: state.player.experience,
-        gold: state.player.gold,
-        armorClass: state.player.armorClass,
-        weaponClass: state.player.weaponClass,
-        strength: state.player.strength,
-        intelligence: state.player.intelligence,
-        wisdom: state.player.wisdom,
-        constitution: state.player.constitution,
-        dexterity: state.player.dexterity,
-        charisma: state.player.charisma,
-        weapon: state.player.weapon,
-        armor: state.player.armor,
-        shield: state.player.shield,
-        protectionTime: state.player.protectionTime,
-        dexCount: state.player.dexCount,
-        strCount: state.player.strCount,
-        hasteself: state.player.hasteself,
-        invisibility: state.player.invisibility,
-        fireResistance: state.player.fireResistance,
-        giantStr: state.player.giantStr,
-        heroism: state.player.heroism,
-        globe: state.player.globe,
-        blindCount: state.player.blindCount,
-        confuse: state.player.confuse,
-        halfDam: state.player.halfDam,
-        inventory: state.player.inventory.map(i => i ? { ...i } : null),
+        hpMax: primary.hpMax,
+        spellsMax: primary.spellsMax,
+        experience: primary.experience,
+        gold: primary.gold,
+        armorClass: primary.armorClass,
+        weaponClass: primary.weaponClass,
+        strength: primary.strength,
+        intelligence: primary.intelligence,
+        wisdom: primary.wisdom,
+        constitution: primary.constitution,
+        dexterity: primary.dexterity,
+        charisma: primary.charisma,
+        weapon: primary.weapon,
+        armor: primary.armor,
+        shield: primary.shield,
+        protectionTime: primary.protectionTime,
+        dexCount: primary.dexCount,
+        strCount: primary.strCount,
+        hasteself: primary.hasteself,
+        invisibility: primary.invisibility,
+        fireResistance: primary.fireResistance,
+        giantStr: primary.giantStr,
+        heroism: primary.heroism,
+        globe: primary.globe,
+        blindCount: primary.blindCount,
+        confuse: primary.confuse,
+        halfDam: primary.halfDam,
+        inventory: primary.inventory.map(i => i ? { ...i } : null),
       };
     }
 
     log.push(logEntry);
 
-    // Check death
-    if (state.player.hp <= 0) {
+    // Check if all dead
+    if (!anyAlive()) {
+      causeOfDeath = 'party wiped';
+      break;
+    }
+
+    // Check if primary player died (for backward-compat causeOfDeath)
+    if (players[0].hp <= 0 && !isPartyMode) {
       causeOfDeath = 'hit by a monster';
       break;
     }
   }
 
-  if (state.player.hp <= 0 && causeOfDeath === 'unknown') {
+  if (!anyAlive() && causeOfDeath === 'unknown') {
     causeOfDeath = 'defeat';
   }
 
-  // Collect result
+  // Aggregate results
+  const totalGold = players.reduce((sum, p) => sum + p.gold, 0);
+  const maxFloor = Math.max(...players.map(p => p.currentLevel));
+  const allLoot = players.flatMap(p => p.inventory.filter(item => item !== null) as ItemInstance[]);
+
   const result: RunResult = {
     seed,
-    floorsReached: state.player.currentLevel,
+    floorsReached: maxFloor,
     turnsElapsed: state.turnCount,
     monstersKilled: state.killCount,
-    goldCollected: state.player.gold,
-    lootCollected: state.player.inventory.filter(item => item !== null) as any[],
+    goldCollected: totalGold,
+    lootCollected: allLoot,
     causeOfDeath,
     log,
   };
 
+  // Party breakdown
+  if (isPartyMode) {
+    result.partyResults = players.map((p, i) => ({
+      id: p.id,
+      name: p.name,
+      finalLevel: p.level,
+      monstersKilled: playerKills[i],
+      goldCollected: p.gold,
+      causeOfDeath: p.hp <= 0 ? 'killed' : 'survived',
+      floorsReached: p.currentLevel,
+    }));
+  }
+
   return result;
+}
+
+/** Place a player near a target position, avoiding occupied cells */
+function placeNear(level: Level, cx: number, cy: number, players: PlayerState[], playerIdx: number): boolean {
+  const occupied = new Set(players.filter((_, i) => i !== playerIdx && players[i].x >= 0).map(p => `${p.x},${p.y}`));
+  // Search in expanding rings
+  for (let r = 1; r <= 5; r++) {
+    for (let dx = -r; dx <= r; dx++) {
+      for (let dy = -r; dy <= r; dy++) {
+        if (Math.abs(dx) !== r && Math.abs(dy) !== r) continue; // only ring edge
+        const nx = cx + dx, ny = cy + dy;
+        if (nx < 0 || nx >= MAXX || ny < 0 || ny >= MAXY) continue;
+        const cell = level.cells[nx][ny];
+        if (cell.object !== ObjectType.OWALL && cell.object !== ObjectType.OPIT &&
+            !cell.monster && !occupied.has(`${nx},${ny}`)) {
+          players[playerIdx].x = nx;
+          players[playerIdx].y = ny;
+          return true;
+        }
+      }
+    }
+  }
+  return false;
 }
 
 /**
@@ -263,7 +455,10 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
  * If agentBaseStats is provided, uses those as the starting stats (from persistent agent).
  * All in-run stat gains are temporary and will be reset when the run ends.
  */
-function createInitialPlayer(agentBaseStats?: AgentBaseStats, agentEquipment?: RunGameOptions['agentEquipment']): PlayerState {
+function createInitialPlayer(
+  id: string, name: string, partyIndex: number,
+  agentBaseStats?: AgentBaseStats, agentEquipment?: AgentEquipment,
+): PlayerState {
   const bs = agentBaseStats;
   const lvl = bs?.level ?? 1;
   const eq = agentEquipment;
@@ -276,9 +471,15 @@ function createInitialPlayer(agentBaseStats?: AgentBaseStats, agentEquipment?: R
   if (eq?.weapon) startWC += (eq.weapon.enchantment || 0) + 4; // base weapon + enchant
 
   return {
+    id,
+    name,
+    partyIndex,
+
     x: 0,
     y: 0,
     currentLevel: 1,
+
+    waitingAtStairs: false,
 
     strength: bs?.strength ?? 12,
     intelligence: bs?.intelligence ?? 12,
@@ -566,6 +767,14 @@ function executeAction(state: GameState, action: AgentAction, rng: RNG, events: 
 
     case 'descend': {
       if (state.player.currentLevel < TOTALLEVELS - 1) {
+        // Party mode: wait for everyone at the stairs
+        if (state.players.length > 1) {
+          state.player.waitingAtStairs = true;
+          events.push(`${state.player.name} is waiting at the stairs...`);
+          return { description: `${state.player.name} waits at stairs` };
+        }
+
+        // Solo mode: descend immediately
         state.player.currentLevel++;
 
         // Find stairs up on new level
