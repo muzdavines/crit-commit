@@ -254,8 +254,33 @@ async function startNewRun(): Promise<void> {
     console.log(`Starting solo run with seed ${currentSeed}...`);
   }
 
-  // Run the game simulation
-  const runResult = await runGame(currentSeed, {
+  // Create a partial result shell for streaming playback
+  const partialResult: RunResult = {
+    seed: currentSeed,
+    floorsReached: 0,
+    turnsElapsed: 0,
+    monstersKilled: 0,
+    goldCollected: 0,
+    lootCollected: [],
+    causeOfDeath: '',
+    log: [],
+  };
+  let finalRunResult: RunResult = partialResult;
+
+  // Create playback controller (starts with empty log, entries stream in)
+  playbackController = new PlaybackController(partialResult);
+
+  // Hook up callbacks
+  playbackController.onTurn((entry, turnIndex) => {
+    renderTurn(entry, turnIndex, finalRunResult);
+  });
+
+  playbackController.onFinish(() => {
+    renderFinish(finalRunResult);
+  });
+
+  // Run simulation in streaming mode — chunks flush per floor change
+  await runGame(currentSeed, {
     storeSnapshots: true,
     upgradeBonuses: activeBonuses,
     agentBaseStats,
@@ -267,25 +292,19 @@ async function startNewRun(): Promise<void> {
         detail.textContent = `Floor ${floor + 1} of ${totalFloors} — ${turns} turns simulated...`;
       }
     },
+    onChunk: (entries, done, result) => {
+      playbackController!.appendLog(entries);
+      if (done && result) {
+        finalRunResult = result;
+        playbackController!.markComplete(result);
+      }
+      // Start playback once first chunk arrives
+      if (!playbackController!.isPlaying() && playbackController!.getTotalTurns() > 0) {
+        overlay.remove();
+        playbackController!.play(currentSpeed);
+      }
+    },
   });
-
-  // Remove progress overlay
-  overlay.remove();
-
-  // Create playback controller
-  playbackController = new PlaybackController(runResult);
-
-  // Hook up callbacks
-  playbackController.onTurn((entry, turnIndex) => {
-    renderTurn(entry, turnIndex, runResult);
-  });
-
-  playbackController.onFinish(() => {
-    renderFinish(runResult);
-  });
-
-  // Start playback
-  playbackController.play(currentSpeed);
 
   // Update button state
   updateButtonState(true);

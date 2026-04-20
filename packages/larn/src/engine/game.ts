@@ -70,6 +70,8 @@ export interface RunGameOptions {
   party?: PartyMemberDef[];
   /** Called on floor changes during simulation. Receives current floor and total floors. */
   onProgress?: (currentFloor: number, totalFloors: number, turnsElapsed: number) => void;
+  /** Streaming mode: called with a chunk of log entries each time the floor changes, and on completion. */
+  onChunk?: (entries: TurnLogEntry[], done: boolean, result?: RunResult) => void;
 }
 
 /**
@@ -165,6 +167,9 @@ export async function runGame(seed: number, options?: RunGameOptions): Promise<R
 
   // Game loop
   const log: TurnLogEntry[] = [];
+  let pendingChunk: TurnLogEntry[] = [];
+  let lastChunkFloor = players[0].currentLevel;
+  const streaming = !!options?.onChunk;
   const upgradeEvents: string[] = [];
   let causeOfDeath = 'unknown';
 
@@ -394,7 +399,18 @@ export async function runGame(seed: number, options?: RunGameOptions): Promise<R
       }
     }
 
-    log.push(logEntry);
+    if (streaming) {
+      pendingChunk.push(logEntry);
+      // Flush chunk on floor change
+      const currentFloor = players[0].currentLevel;
+      if (currentFloor !== lastChunkFloor) {
+        lastChunkFloor = currentFloor;
+        options!.onChunk!(pendingChunk, false);
+        pendingChunk = [];
+      }
+    } else {
+      log.push(logEntry);
+    }
 
     // Check if all dead
     if (!anyAlive()) {
@@ -426,7 +442,7 @@ export async function runGame(seed: number, options?: RunGameOptions): Promise<R
     goldCollected: totalGold,
     lootCollected: allLoot,
     causeOfDeath,
-    log,
+    log: streaming ? [] : log, // In streaming mode, entries were already flushed via onChunk
   };
 
   // Party breakdown
@@ -440,6 +456,13 @@ export async function runGame(seed: number, options?: RunGameOptions): Promise<R
       causeOfDeath: p.hp <= 0 ? 'killed' : 'survived',
       floorsReached: p.currentLevel,
     }));
+  }
+
+  // Flush remaining chunk in streaming mode
+  if (streaming && pendingChunk.length > 0) {
+    options!.onChunk!(pendingChunk, true, result);
+  } else if (streaming) {
+    options!.onChunk!([], true, result);
   }
 
   return result;
