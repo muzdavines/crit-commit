@@ -68,13 +68,15 @@ export interface RunGameOptions {
   agentEquipment?: AgentEquipment;
   /** Party mode: 2-3 agents entering the same dungeon together */
   party?: PartyMemberDef[];
+  /** Called on floor changes during simulation. Receives current floor and total floors. */
+  onProgress?: (currentFloor: number, totalFloors: number, turnsElapsed: number) => void;
 }
 
 /**
  * Run a complete game simulation with given seed.
  * Supports solo (1 player) and party (2-3 players) modes.
  */
-export function runGame(seed: number, options?: RunGameOptions): RunResult {
+export async function runGame(seed: number, options?: RunGameOptions): Promise<RunResult> {
   const rng = new RNG(seed);
   resetInteractionTracking();
 
@@ -189,8 +191,15 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
   // Helper: check if any party member is still alive
   const anyAlive = () => players.some(p => p.hp > 0);
 
+  let lastReportedFloor = players[0].currentLevel;
+
   while (state.turnCount < MAX_TURNS && anyAlive()) {
     state.turnCount++;
+
+    // Yield to browser every 200 turns to prevent "page unresponsive"
+    if (state.turnCount % 200 === 0) {
+      await new Promise<void>(resolve => setTimeout(resolve, 0));
+    }
     const level = state.levels[players[0].currentLevel];
     if (!level) break;
 
@@ -374,6 +383,15 @@ export function runGame(seed: number, options?: RunGameOptions): RunResult {
         halfDam: primary.halfDam,
         inventory: primary.inventory.map(i => i ? { ...i } : null),
       };
+    }
+
+    // Report progress on floor changes
+    if (options?.onProgress) {
+      const currentFloor = players[0].currentLevel;
+      if (currentFloor !== lastReportedFloor) {
+        lastReportedFloor = currentFloor;
+        options.onProgress(currentFloor, TOTALLEVELS, state.turnCount);
+      }
     }
 
     log.push(logEntry);
