@@ -206,7 +206,7 @@ function renderWelcome(): void {
   terminalRenderer.renderFrame(welcome, [], []);
 }
 
-function startNewRun(): void {
+async function startNewRun(): Promise<void> {
   if (!terminalRenderer || !eventLog) return;
 
   // Generate new seed
@@ -216,6 +216,13 @@ function startNewRun(): void {
   // Clear sidebar
   const logEl = document.getElementById('event-log');
   if (logEl) logEl.innerHTML = '';
+
+  // Show simulation progress overlay
+  const overlay = document.createElement('div');
+  overlay.id = 'sim-progress-overlay';
+  overlay.style.cssText = 'position:fixed;top:0;left:0;width:100%;height:100%;background:rgba(0,0,0,0.85);display:flex;align-items:center;justify-content:center;z-index:9999;font-family:monospace;color:#0f0;font-size:18px;flex-direction:column;gap:12px;';
+  overlay.innerHTML = '<div>Entering the Caverns...</div><div id="sim-progress-detail" style="color:#888;font-size:14px;">Generating dungeon...</div>';
+  document.body.appendChild(overlay);
 
   // Build party from URL params — supports ?agent=id1&agent=id2&agent=id3
   const agentIds = urlParams.getAll('agent');
@@ -248,13 +255,22 @@ function startNewRun(): void {
   }
 
   // Run the game simulation
-  const runResult = runGame(currentSeed, {
+  const runResult = await runGame(currentSeed, {
     storeSnapshots: true,
     upgradeBonuses: activeBonuses,
     agentBaseStats,
     agentEquipment,
     party,
+    onProgress: (floor, totalFloors, turns) => {
+      const detail = document.getElementById('sim-progress-detail');
+      if (detail) {
+        detail.textContent = `Floor ${floor + 1} of ${totalFloors} — ${turns} turns simulated...`;
+      }
+    },
   });
+
+  // Remove progress overlay
+  overlay.remove();
 
   // Create playback controller
   playbackController = new PlaybackController(runResult);
@@ -399,7 +415,7 @@ function renderTurn(entry: any, turnIndex: number, runResult: any): void {
   let partyRenderPositions: PartyRenderPos[] | undefined;
   if (entry.partyPositions && entry.partyPositions.length > 1) {
     const PARTY_CHARS = ['@', '2', '3'];
-    partyRenderPositions = entry.partyPositions.map((pp, i) => ({
+    partyRenderPositions = entry.partyPositions.map((pp: any, i: number) => ({
       x: pp.x,
       y: pp.y,
       char: PARTY_CHARS[i] ?? String(i + 1),
