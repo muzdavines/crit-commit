@@ -9,19 +9,19 @@ import { RunResult } from '../engine/types.js';
 /**
  * Run a single game with the given seed
  */
-export function runSim(seed: number): RunResult {
+export async function runSim(seed: number): Promise<RunResult> {
   return runGame(seed);
 }
 
 /**
  * Run multiple simulations with different seeds
  */
-export function runMultipleSims(count: number, startSeed: number = 1): RunResult[] {
+export async function runMultipleSims(count: number, startSeed: number = 1): Promise<RunResult[]> {
   const results: RunResult[] = [];
 
   for (let i = 0; i < count; i++) {
     const seed = startSeed + i;
-    const result = runGame(seed);
+    const result = await runGame(seed);
     results.push(result);
   }
 

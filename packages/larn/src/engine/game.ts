@@ -196,8 +196,8 @@ export async function runGame(seed: number, options?: RunGameOptions): Promise<R
   while (state.turnCount < MAX_TURNS && anyAlive()) {
     state.turnCount++;
 
-    // Yield to browser every 200 turns to prevent "page unresponsive"
-    if (state.turnCount % 200 === 0) {
+    // Yield to browser every 2000 turns to prevent "page unresponsive"
+    if (state.turnCount % 2000 === 0) {
       await new Promise<void>(resolve => setTimeout(resolve, 0));
     }
     const level = state.levels[players[0].currentLevel];
