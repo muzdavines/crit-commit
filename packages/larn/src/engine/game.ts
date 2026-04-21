@@ -235,7 +235,8 @@ export async function runGame(seed: number, options?: RunGameOptions): Promise<R
         playerKills[pi]++;
       }
 
-      revealAroundPlayer(level, p.x, p.y);
+      const playerLevel = state.levels[p.currentLevel];
+      if (playerLevel) revealAroundPlayer(playerLevel, p.x, p.y);
 
       // Status effects per player
       const statusEvents = tickStatusEffects(p, rng);
@@ -292,6 +293,10 @@ export async function runGame(seed: number, options?: RunGameOptions): Promise<R
                   }
                 }
               }
+            }
+            // Reveal around each player on the new floor
+            for (const p of alive) {
+              revealAroundPlayer(newLevel, p.x, p.y);
             }
             turnEvents.push(`[FLOOR] Party descended to floor ${newFloor}`);
           }

@@ -17,7 +17,7 @@ function isAllyAt(state: GameState, x: number, y: number): boolean {
   if (state.players.length <= 1) return false;
   const me = state.player;
   return state.players.some(p =>
-    p !== me && p.hp > 0 && p.x === x && p.y === y && p.currentLevel === me.currentLevel
+    p !== me && p.hp > 0 && p.x === x && p.y === y && p.currentLevel === me.currentLevel && !p.waitingAtStairs
   );
 }
 
@@ -58,7 +58,7 @@ export function agentDecideAction(state: GameState): AgentAction {
   const allyPositions = new Set<string>();
   if (state.players.length > 1) {
     for (const p of state.players) {
-      if (p !== state.player && p.hp > 0 && p.currentLevel === state.player.currentLevel) {
+      if (p !== state.player && p.hp > 0 && p.currentLevel === state.player.currentLevel && !p.waitingAtStairs) {
         allyPositions.add(`${p.x},${p.y}`);
       }
     }
@@ -238,6 +238,19 @@ export function agentDecideAction(state: GameState): AgentAction {
       if (!isAllyAt(state, next.x, next.y)) {
         return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
       }
+    }
+  }
+
+  // Last resort before random walk: try reaching stairs ignoring ally positions
+  // (agents blocking corridors shouldn't prevent progress entirely)
+  if (stairsDown && allyPositions.size > 0) {
+    if (state.player.x === stairsDown.x && state.player.y === stairsDown.y) {
+      return { type: 'descend' };
+    }
+    const path = findPathTo(level, state.player.x, state.player.y, stairsDown.x, stairsDown.y);
+    if (path.length > 1) {
+      const next = path[1];
+      return { type: 'move', dx: next.x - state.player.x, dy: next.y - state.player.y };
     }
   }
 
