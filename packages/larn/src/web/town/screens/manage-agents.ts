@@ -118,44 +118,45 @@ export function renderAgentDetail(state: TownState, agentIndex: number): string[
 
   // Equipment
   lines.push(boxRow(span('  ── Equipment ──', 'bright-cyan'), W, 'double'));
-  const weaponName = agent.equipment.weapon
-    ? getItemName(agent.equipment.weapon.type, agent.equipment.weapon.enchantment)
-    + (agent.equipment.weapon.enchantment ? ` +${agent.equipment.weapon.enchantment}` : '')
+  const eq = agent.equipment ?? { weapon: null, armor: null, shield: null, ring: null };
+  const weaponName = eq.weapon
+    ? getItemName(eq.weapon.type, eq.weapon.enchantment)
+    + (eq.weapon.enchantment ? ` +${eq.weapon.enchantment}` : '')
     : '(none)';
-  const armorName = agent.equipment.armor
-    ? getItemName(agent.equipment.armor.type, agent.equipment.armor.enchantment)
-    + (agent.equipment.armor.enchantment ? ` +${agent.equipment.armor.enchantment}` : '')
+  const armorName = eq.armor
+    ? getItemName(eq.armor.type, eq.armor.enchantment)
+    + (eq.armor.enchantment ? ` +${eq.armor.enchantment}` : '')
     : '(none)';
-  const shieldName = agent.equipment.shield
-    ? getItemName(agent.equipment.shield.type, agent.equipment.shield.enchantment)
+  const shieldName = eq.shield
+    ? getItemName(eq.shield.type, eq.shield.enchantment)
     : '(none)';
-  const ringName = agent.equipment.ring
-    ? getItemName(agent.equipment.ring.type, agent.equipment.ring.enchantment)
-    + (agent.equipment.ring.enchantment ? ` +${agent.equipment.ring.enchantment}` : '')
+  const ringName = eq.ring
+    ? getItemName(eq.ring.type, eq.ring.enchantment)
+    + (eq.ring.enchantment ? ` +${eq.ring.enchantment}` : '')
     : '(none)';
 
   lines.push(boxRow(line(
     ['  Weapon: ', 'gray'],
-    [weaponName, agent.equipment.weapon ? 'bright-white' : 'dark', !!agent.equipment.weapon],
+    [weaponName, eq.weapon ? 'bright-white' : 'dark', !!eq.weapon],
   ), W, 'double'));
   lines.push(boxRow(line(
     ['  Armor:  ', 'gray'],
-    [armorName, agent.equipment.armor ? 'bright-white' : 'dark', !!agent.equipment.armor],
+    [armorName, eq.armor ? 'bright-white' : 'dark', !!eq.armor],
   ), W, 'double'));
   lines.push(boxRow(line(
     ['  Shield: ', 'gray'],
-    [shieldName, agent.equipment.shield ? 'bright-white' : 'dark', !!agent.equipment.shield],
+    [shieldName, eq.shield ? 'bright-white' : 'dark', !!eq.shield],
   ), W, 'double'));
   lines.push(boxRow(line(
     ['  Ring:   ', 'gray'],
-    [ringName, agent.equipment.ring ? 'bright-magenta' : 'dark', !!agent.equipment.ring],
+    [ringName, eq.ring ? 'bright-magenta' : 'dark', !!eq.ring],
   ), W, 'double'));
 
   // Inventory
   lines.push(boxDivider(W, 'double'));
   lines.push(boxRow(span('  ── Inventory ──', 'bright-cyan'), W, 'double'));
 
-  const items = agent.inventory.filter(Boolean);
+  const items = (agent.inventory ?? []).filter(Boolean);
   if (items.length === 0) {
     lines.push(boxRow(span('  (empty)', 'dark'), W, 'double'));
   } else {
@@ -172,7 +173,7 @@ export function renderAgentDetail(state: TownState, agentIndex: number): string[
   }
 
   // Recent runs
-  if (agent.runHistory.length > 0) {
+  if (agent.runHistory?.length > 0) {
     lines.push(boxDivider(W, 'double'));
     lines.push(boxRow(span('  ── Recent Runs ──', 'bright-cyan'), W, 'double'));
     const recent = agent.runHistory.slice(-3).reverse();

@@ -432,11 +432,12 @@ export function recordRunResult(
   const agent = state.agents.find(a => a.id === agentId);
   if (!agent) return;
 
-  agent.runsCompleted++;
-  agent.monstersKilled += result.monstersKilled;
-  agent.totalGoldEarned += result.goldCollected;
-  agent.deepestFloor = Math.max(agent.deepestFloor, result.floorsReached);
+  agent.runsCompleted = (agent.runsCompleted ?? 0) + 1;
+  agent.monstersKilled = (agent.monstersKilled ?? 0) + result.monstersKilled;
+  agent.totalGoldEarned = (agent.totalGoldEarned ?? 0) + result.goldCollected;
+  agent.deepestFloor = Math.max(agent.deepestFloor ?? 0, result.floorsReached);
   agent.lastRunTime = result.timestamp;
+  if (!agent.runHistory) agent.runHistory = [];
   agent.runHistory.push(result);
   agent.status = result.causeOfDeath === 'victory' ? AgentStatus.IDLE : AgentStatus.RECOVERING;
 
