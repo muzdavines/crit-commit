@@ -3,12 +3,12 @@ import { getNPCsForDepartment } from './npc-database.js';
 import { buildSeasonContext } from './season-engine.js';
 
 export function buildDutyAssignmentPrompt(crew: CrewMember, narrative: NarrativeState): string {
-  const recentTags = narrative.recentChoiceTags.slice(-10);
+  const recentTags = (narrative.recentChoiceTags ?? []).slice(-10);
   const personality = recentTags.length > 0
     ? `Recent behavioral tendencies: ${recentTags.join(', ')}`
     : 'No established behavioral pattern yet (new officer).';
 
-  const recentLog = narrative.stardateLog.slice(-3);
+  const recentLog = (narrative.stardateLog ?? []).slice(-3);
   const logContext = recentLog.length > 0
     ? `Recent duty log:\n${recentLog.map(e => `  - ${e}`).join('\n')}`
     : 'No prior duty log entries.';
@@ -287,12 +287,12 @@ export function buildAssignmentPrompt(crew: CrewMember, narrative: NarrativeStat
 // ── Shared helpers ───────────────────────────────────────────────────
 
 function buildCommonSections(crew: CrewMember, narrative: NarrativeState): { charSection: string; contextSection: string } {
-  const recentTags = narrative.recentChoiceTags.slice(-10);
+  const recentTags = (narrative.recentChoiceTags ?? []).slice(-10);
   const personality = recentTags.length > 0
     ? `Recent behavioral tendencies: ${recentTags.join(', ')}`
     : 'No established behavioral pattern yet (new officer).';
 
-  const recentLog = narrative.stardateLog.slice(-3);
+  const recentLog = (narrative.stardateLog ?? []).slice(-3);
   const logContext = recentLog.length > 0
     ? `Recent duty log:\n${recentLog.map(e => `  - ${e}`).join('\n')}`
     : 'No prior duty log entries.';
@@ -331,8 +331,8 @@ function rankContext(crew: CrewMember): string {
   }
 }
 
-function buildRelationshipSection(relationships: Relationship[]): string {
-  if (relationships.length === 0) {
+function buildRelationshipSection(relationships: Relationship[] | undefined): string {
+  if (!relationships || relationships.length === 0) {
     return 'No established relationships yet.';
   }
   return relationships.map(r => {
