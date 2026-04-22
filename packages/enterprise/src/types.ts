@@ -176,6 +176,14 @@ export interface NarrativeState {
   completedAssignments: CompletedAssignment[];
   recentChoiceTags: string[];
   stardateLog: string[];
+  /** Current season arc (null if no season active) */
+  currentSeason: SeasonArc | null;
+  /** Completed season arcs */
+  completedSeasons: SeasonArc[];
+  /** Personal story arc description */
+  personalArc: string;
+  /** Personal arc progress notes */
+  personalArcProgress: string[];
   lastSaved: number;
 }
 
@@ -190,6 +198,33 @@ export interface Relationship {
   lastInteraction: string;
 }
 
+// ── Season/Episode Types ─────────────────────────────
+
+export interface SeasonArc {
+  id: string;
+  title: string;
+  description: string;
+  totalEpisodes: number;
+  completedEpisodes: number;
+  currentEpisode: Episode | null;
+  keyFacts: string[];
+  startedAt: number;
+  completedAt: number | null;
+}
+
+export interface Episode {
+  id: string;
+  title: string;
+  description: string;
+  seasonId: string;
+  episodeNumber: number;
+  totalBeats: number;
+  completedBeats: number;
+  keyEvents: string[];
+  startedAt: number;
+  completedAt: number | null;
+}
+
 export function createDefaultNarrativeState(): NarrativeState {
   return {
     version: 1,
@@ -197,6 +232,10 @@ export function createDefaultNarrativeState(): NarrativeState {
     completedAssignments: [],
     recentChoiceTags: [],
     stardateLog: [],
+    currentSeason: null,
+    completedSeasons: [],
+    personalArc: '',
+    personalArcProgress: [],
     lastSaved: Date.now(),
   };
 }

@@ -1,5 +1,6 @@
 import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HEADS } from '../types.js';
 import { getNPCsForDepartment } from './npc-database.js';
+import { buildSeasonContext } from './season-engine.js';
 
 export function buildDutyAssignmentPrompt(crew: CrewMember, narrative: NarrativeState): string {
   const recentTags = narrative.recentChoiceTags.slice(-10);
@@ -35,6 +36,11 @@ ${buildRelationshipSection(crew.relationships)}
 ### Available NPCs for this scene
 ${buildNPCSection(crew.department)}
 Guinan is always available in Ten Forward for personal moments.
+
+### Story Arc Context
+${buildSeasonContext(narrative)}
+
+If a season arc is active, weave relevant elements into the scene naturally. Don't force it — not every assignment needs to advance the arc.
 
 ### Instructions
 Generate a SHORT duty assignment scene (2-4 paragraphs) appropriate to their department and rank. This is a routine duty event — not an epic mission. Think: a problem in their department, an interaction with a coworker, a minor decision to make.
@@ -299,13 +305,20 @@ function buildCommonSections(crew: CrewMember, narrative: NarrativeState): { cha
 - Background: ${crew.background || 'Standard Starfleet Academy graduate.'}
 - ${personality}`;
 
+  const seasonContext = buildSeasonContext(narrative);
+
   const contextSection = `### Context
 ${logContext}
 Assignments completed: ${crew.assignmentsCompleted}
 Evaluation score: ${crew.evaluationScore}/100
 
 ### Relationships
-${buildRelationshipSection(crew.relationships)}`;
+${buildRelationshipSection(crew.relationships)}
+
+### Story Arc Context
+${seasonContext}
+
+If a season arc is active, weave relevant elements into the scene naturally. Don't force it — not every assignment needs to advance the arc.`;
 
   return { charSection, contextSection };
 }

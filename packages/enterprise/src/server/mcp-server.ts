@@ -34,6 +34,7 @@ import {
 import { RANK_THRESHOLDS, ASSIGNMENT_COSTS, RANK_COST_MULTIPLIER } from '../constants.js';
 import { loadNarrativeState, saveNarrativeState, applyConsequences } from './narrative-state.js';
 import { buildAssignmentPrompt } from './scene-prompts.js';
+import { startNewSeason, buildSeasonContext, SEASON_TEMPLATES } from './season-engine.js';
 import { getNPCsForDepartment } from './npc-database.js';
 import {
   readCrewFile,
@@ -798,6 +799,71 @@ server.tool(
         ].join('\n'),
       }],
     };
+  },
+);
+
+// --- start_season ---
+server.tool(
+  'start_season',
+  'Start a new season arc — a long-running story spanning multiple episodes. Pick a template or provide a custom arc.',
+  {
+    template_index: z.number().optional().describe('Index of a season template (0-4). Omit to see available templates or provide custom.'),
+    custom_title: z.string().optional().describe('Custom season title (if not using a template)'),
+    custom_description: z.string().optional().describe('Custom season description'),
+  },
+  // @ts-expect-error — MCP SDK type inference hits TS2589 with complex schema combinations
+  async ({ template_index, custom_title, custom_description }: { template_index?: number; custom_title?: string; custom_description?: string }) => {
+    const dep = loadDeployment();
+    if (!dep) return { content: [{ type: 'text' as const, text: 'No crewmember deployed.' }] };
+
+    const narrative = loadNarrativeState();
+
+    if (narrative.currentSeason) {
+      return { content: [{ type: 'text' as const, text: `Season "${narrative.currentSeason.title}" is already active (${narrative.currentSeason.completedEpisodes}/${narrative.currentSeason.totalEpisodes} episodes). Complete or abandon it first.` }] };
+    }
+
+    // If no args, show available templates
+    if (template_index === undefined && !custom_title) {
+      const lines = ['Available Season Arcs:\n'];
+      SEASON_TEMPLATES.forEach((t, i) => {
+        lines.push(`${i}. **${t.title}** — ${t.description}\n`);
+      });
+      lines.push('Call `start_season` with `template_index` (0-4) or provide `custom_title` and `custom_description`.');
+      return { content: [{ type: 'text' as const, text: lines.join('\n') }] };
+    }
+
+    let title: string, description: string;
+    if (template_index !== undefined && template_index >= 0 && template_index < SEASON_TEMPLATES.length) {
+      title = SEASON_TEMPLATES[template_index].title;
+      description = SEASON_TEMPLATES[template_index].description;
+    } else if (custom_title && custom_description) {
+      title = custom_title;
+      description = custom_description;
+    } else {
+      return { content: [{ type: 'text' as const, text: 'Provide either a template_index (0-4) or both custom_title and custom_description.' }] };
+    }
+
+    const season = startNewSeason(narrative, title, description);
+    saveNarrativeState(narrative);
+
+    return {
+      content: [{
+        type: 'text' as const,
+        text: `SEASON PREMIERE: "${season.title}"\n\n${season.description}\n\n12 episodes ahead. Your story begins now.\n\nUse assignments to advance the season arc. Key story beats will weave into your duty assignments, away missions, and ship crises.`,
+      }],
+    };
+  },
+);
+
+// --- season_status ---
+server.tool(
+  'season_status',
+  'Check the current season arc progress, active episode, and personal story arc.',
+  {},
+  async () => {
+    const narrative = loadNarrativeState();
+    const context = buildSeasonContext(narrative);
+    return { content: [{ type: 'text' as const, text: context }] };
   },
 );
 
