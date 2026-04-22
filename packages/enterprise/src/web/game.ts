@@ -295,6 +295,17 @@ function renderDashboard(el: HTMLElement): void {
         <div style="margin-top:10px"><div class="detail-label" style="margin-bottom:6px">Reputation</div>${repBars}</div>
       </div>
     </div>
+
+    <div class="panel" style="border-color:var(--ltblue)">
+      <div class="panel-head" style="background:var(--ltblue)">How To Play</div>
+      <div class="panel-body" style="font-size:13px;color:var(--ltblue);line-height:1.6">
+        <p>You are <strong style="color:var(--gold)">${esc(crew.rank)} ${esc(crew.name)}</strong>, a junior officer aboard the USS Enterprise NCC-1701-D.</p>
+        <p style="margin-top:6px"><strong style="color:var(--amber)">Duty Credits</strong> are earned by coding in Claude Code sessions. They're your currency for gameplay.</p>
+        <p style="margin-top:6px">Press <span class="key-hint">[2]</span> to open <strong>Assignments</strong> — spend your credits on missions. Each assignment generates a unique narrative scene powered by AI. Read the scene, then choose your response.</p>
+        <p style="margin-top:6px">Your choices shape your officer's <strong style="color:var(--purple)">reputation</strong>, build <strong style="color:var(--purple)">relationships</strong> with the crew, and determine your path to <strong style="color:var(--gold)">promotion</strong>.</p>
+        <p style="margin-top:10px;color:#666;font-size:12px">[1] Dashboard &nbsp; [2] Assignments &nbsp; [3] Relationships &nbsp; [4] Mission Log &nbsp; [5] Service Record &nbsp; [B] Back</p>
+      </div>
+    </div>
   `;
 }
 
