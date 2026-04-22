@@ -455,8 +455,9 @@ async function playReadyScene(): Promise<void> {
   pendingSceneReady = null;
   pendingSceneType = '';
 
-  screen = { id: 'playing', revealed: false };
-  renderAll();
+  // startPlaying will set screen state, render sidebar/footer, and trigger typewriter
+  renderSidebar();
+  startPlaying();
 }
 
 /** Pick a specific assignment type to generate */
