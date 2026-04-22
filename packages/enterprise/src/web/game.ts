@@ -116,6 +116,10 @@ let crewId = '';
 let screen: Screen = { id: 'dashboard' };
 let typewriterAbort: (() => void) | null = null;
 let activeScene: any = null; // Currently playing scene (from API generation)
+let pendingScene: Promise<any> | null = null; // Background generation in progress
+let pendingSceneReady: any = null; // Resolved scene waiting to be played
+let pendingSceneType: string = ''; // Type of scene being generated
+let pendingSceneError: string = ''; // Error message if generation failed
 
 // ── Helpers ─────────────────────────────────────────
 
@@ -153,6 +157,11 @@ async function fetchData(): Promise<void> {
     return;
   }
   renderAll();
+
+  // Auto-start generating a duty assignment in the background
+  if (crew.dutyCredits >= ASSIGNMENT_COSTS.DUTY && !pendingScene && !pendingSceneReady) {
+    startBackgroundGeneration('DUTY');
+  }
 }
 
 async function saveCrewData(): Promise<void> {
@@ -324,15 +333,43 @@ const ASSIGNMENT_LABELS: Record<string, string> = {
 function renderAssignments(el: HTMLElement): void {
   if (!crew) return;
 
+  // Status panel: generating, ready, error, or idle
+  let statusHtml = '';
+  if (pendingScene) {
+    const label = ASSIGNMENT_LABELS[pendingSceneType] ?? pendingSceneType;
+    statusHtml = `
+      <div style="padding:16px;border:2px solid var(--amber);border-radius:12px;margin-bottom:16px;text-align:center">
+        <div style="color:var(--amber);font-size:16px;font-weight:600;margin-bottom:8px">Generating: ${esc(label)}</div>
+        <div style="color:var(--ltblue);font-size:13px;margin-bottom:12px">Incoming transmission from Starfleet Command...</div>
+        <div class="loading-bar"><div class="loading-bar-fill"></div></div>
+      </div>`;
+  } else if (pendingSceneReady) {
+    const label = ASSIGNMENT_LABELS[pendingSceneType] ?? pendingSceneType;
+    statusHtml = `
+      <div style="padding:16px;border:2px solid var(--gold);border-radius:12px;margin-bottom:16px;text-align:center;background:#1c1600">
+        <div style="color:var(--gold);font-size:16px;font-weight:600;margin-bottom:8px">Assignment Ready: ${esc(label)}</div>
+        <div style="color:var(--ltblue);font-size:14px;margin-bottom:4px">Press <span class="key-hint" style="font-size:16px">[ENTER]</span> to begin</div>
+      </div>`;
+  } else if (pendingSceneError) {
+    statusHtml = `
+      <div style="padding:12px;border:2px solid #c44;border-radius:12px;margin-bottom:16px">
+        <div style="color:#c44;font-size:14px">Generation failed: ${esc(pendingSceneError)}</div>
+        <div style="color:#666;font-size:12px;margin-top:4px">Select an assignment type below to try again.</div>
+      </div>`;
+  }
+
+  // Assignment type list
   const rows = Object.entries(ASSIGNMENT_COSTS).map(([type, cost]) => {
     const canAfford = crew!.dutyCredits >= cost;
     const color = canAfford ? 'var(--gold)' : '#555';
     const key = Object.entries(ASSIGNMENT_KEYS).find(([, v]) => v === type)?.[0]?.toUpperCase() ?? '?';
     const label = ASSIGNMENT_LABELS[type] ?? type;
-    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #111">
+    const generating = pendingScene && pendingSceneType === type;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #111${generating ? ';background:#111' : ''}">
       <span>
-        <span class="key-hint" style="color:${canAfford ? 'var(--amber)' : '#555'}">[${key}]</span>
+        <span class="key-hint" style="color:${canAfford && !pendingScene ? 'var(--amber)' : '#555'}">[${key}]</span>
         <span style="color:${color};margin-left:8px">${esc(label)}</span>
+        ${generating ? '<span style="color:var(--amber);font-size:11px;margin-left:8px">GENERATING...</span>' : ''}
       </span>
       <span class="mono" style="color:${color}">${cost} DC${canAfford ? '' : ' (need ' + (cost - crew!.dutyCredits) + ' more)'}</span>
     </div>`;
@@ -340,14 +377,15 @@ function renderAssignments(el: HTMLElement): void {
 
   el.innerHTML = `
     <div class="panel blue">
-      <div class="panel-head">Available Assignments</div>
+      <div class="panel-head">Assignments</div>
       <div class="panel-body">
+        ${statusHtml}
         ${rows}
         <div style="margin-top:12px;font-size:12px;color:#666">
           Your credits: <span class="mono" style="color:var(--amber)">${crew.dutyCredits} DC</span>
         </div>
-        <div style="margin-top:8px;font-size:13px;color:var(--ltblue)">
-          Press a key to generate and play an assignment. Scene generation takes 30-60 seconds.
+        <div style="margin-top:8px;font-size:12px;color:#555">
+          ${pendingScene ? 'Please wait for current generation to complete.' : 'Select an assignment type to generate a scene. Takes 30-60 seconds.'}
         </div>
       </div>
     </div>
@@ -368,6 +406,60 @@ function renderGenerating(el: HTMLElement): void {
   `;
 }
 
+/** Start generating a scene in the background. Doesn't block or change screens. */
+function startBackgroundGeneration(type: string): void {
+  if (pendingScene || !crew) return;
+  const cost = (ASSIGNMENT_COSTS as any)[type];
+  if (cost === undefined || crew.dutyCredits < cost) return;
+
+  pendingSceneType = type;
+  pendingSceneReady = null;
+  pendingSceneError = '';
+
+  // Re-render assignments if we're on that screen
+  if (screen.id === 'assignments') renderAll();
+
+  pendingScene = fetch(API + '/api/generate-scene', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ assignmentType: type, crewId }),
+  })
+    .then(res => {
+      if (!res.ok) throw new Error('Generation failed');
+      return res.json();
+    })
+    .then(scene => {
+      pendingSceneReady = scene;
+      pendingScene = null;
+      if (screen.id === 'assignments') renderAll();
+    })
+    .catch(err => {
+      pendingSceneError = err.message || 'Generation failed';
+      pendingScene = null;
+      if (screen.id === 'assignments') renderAll();
+    });
+}
+
+/** Play the ready scene — deduct credits and start typewriter */
+async function playReadyScene(): Promise<void> {
+  if (!pendingSceneReady || !crew) return;
+  const type = pendingSceneType;
+  const cost = (ASSIGNMENT_COSTS as any)[type] ?? 0;
+
+  if (crew.dutyCredits < cost) return;
+
+  crew.dutyCredits -= cost;
+  await saveCrewData();
+
+  activeScene = pendingSceneReady;
+  pendingSceneReady = null;
+  pendingSceneType = '';
+
+  screen = { id: 'playing', revealed: false };
+  renderAll();
+}
+
+/** Pick a specific assignment type to generate */
 async function generateAndPlayScene(type: string): Promise<void> {
   if (!crew) return;
   const cost = (ASSIGNMENT_COSTS as any)[type];
@@ -392,12 +484,10 @@ async function generateAndPlayScene(type: string): Promise<void> {
     screen = { id: 'playing', revealed: false };
     renderAll();
   } catch (e) {
-    // Refund credits on failure
     crew.dutyCredits += cost;
     await saveCrewData();
     screen = { id: 'assignments' };
     renderAll();
-    alert('Failed to generate scene. Is Claude CLI available?');
   }
 }
 
@@ -595,10 +685,14 @@ async function makeChoice(choiceIndex: number): Promise<void> {
     </div>
   `;
 
-  // Return to assignments after delay
+  // Return to assignments after delay + auto-generate next scene
   setTimeout(() => {
     screen = { id: 'assignments' };
     renderAll();
+    // Auto-start next generation if player can afford it
+    if (crew && crew.dutyCredits >= ASSIGNMENT_COSTS.DUTY && !pendingScene && !pendingSceneReady) {
+      startBackgroundGeneration('DUTY');
+    }
   }, 2500);
 }
 
@@ -717,12 +811,21 @@ function handleKey(e: KeyboardEvent): void {
     return;
   }
 
-  // In assignments screen, type keys to generate scenes
-  if (screen.id === 'assignments' && ASSIGNMENT_KEYS[key]) {
-    const type = ASSIGNMENT_KEYS[key];
-    const cost = (ASSIGNMENT_COSTS as any)[type];
-    if (crew && cost !== undefined && crew.dutyCredits >= cost) {
-      generateAndPlayScene(type);
+  // In assignments screen
+  if (screen.id === 'assignments') {
+    // Enter to play a ready scene
+    if (key === 'enter' && pendingSceneReady) {
+      playReadyScene();
+      return;
+    }
+    // Type keys to start background generation (only if not already generating)
+    if (!pendingScene && !pendingSceneReady && ASSIGNMENT_KEYS[key]) {
+      const type = ASSIGNMENT_KEYS[key];
+      const cost = (ASSIGNMENT_COSTS as any)[type];
+      if (crew && cost !== undefined && crew.dutyCredits >= cost) {
+        startBackgroundGeneration(type);
+      }
+      return;
     }
     return;
   }
