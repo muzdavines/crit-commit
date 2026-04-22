@@ -570,6 +570,11 @@ function renderPlaying(el: HTMLElement): void {
 function applyConsequences(crew: CrewMember, consequences: string[]): string[] {
   const summary: string[] = [];
 
+  // Ensure all fields exist (older crew records may be missing these)
+  if (!crew.relationships) crew.relationships = [];
+  if (!crew.reputation) crew.reputation = { cautious: 0, bold: 0, diplomatic: 0, direct: 0, byTheBook: 0, creative: 0 };
+  if (!crew.skills) crew.skills = {};
+
   for (const c of consequences) {
     // reputation: cautious+1, bold-1, etc.
     const repMatch = c.match(/^(cautious|bold|diplomatic|direct|byTheBook|creative)([+-]\d+)$/);
@@ -619,6 +624,7 @@ function applyConsequences(crew: CrewMember, consequences: string[]): string[] {
     if (relMatch) {
       const [, npcId, field, delta] = relMatch;
       const d = parseInt(delta);
+      if (!crew.relationships) crew.relationships = [];
       let rel = crew.relationships.find(r => r.npcId === npcId);
       if (!rel) {
         rel = { npcId, npcName: npcId.replace(/_/g, ' '), respect: 0, trust: 0, friendship: 0 };
