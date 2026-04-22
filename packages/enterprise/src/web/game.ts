@@ -756,8 +756,15 @@ async function startResolution(): Promise<void> {
     </div>
   `;
 
+  // Fallback if resolution text is empty, too short, or meta
+  const badMetaPattern = /(narrative has been delivered|here is the resolution|ready for (your|the) next|resolution narrative:?$)/i;
+  let finalText = resolutionText?.trim() || '';
+  if (finalText.length < 50 || badMetaPattern.test(finalText)) {
+    finalText = `The assignment concludes. ${crew.name} returns to their post, the scenario's outcomes now a matter of record. ${uniqueSummary.length > 0 ? 'The consequences will be noted in their service record.' : 'A routine entry in the ship\'s log.'}`;
+  }
+
   const textEl = document.getElementById('resolution-text')!;
-  await typewrite(textEl, resolutionText);
+  await typewrite(textEl, finalText);
 
   // Show consequences and reveal
   document.getElementById('resolution-consequences')!.style.display = 'block';

@@ -443,30 +443,18 @@ export function buildResolutionPrompt(
     `BEAT ${i + 1}: ${b.narrative.replace(/\n+/g, ' ').slice(0, 300)}...\n  CHOSE: ${b.choiceText}`
   ).join('\n\n');
 
-  return `## ASSIGNMENT RESOLUTION — ${assignmentType.replace(/_/g, ' ')}
+  return `You are writing the closing scene of a Star Trek TNG episode. This is prose fiction — write it as the last 2-3 paragraphs of a short story.
 
-You are the game master for a Star Trek TNG RPG. Generate the final resolution narrative for a completed 3-beat scenario.
+The officer is ${crew.rank} ${crew.name} of ${crew.department}, reporting to ${deptHead}. They just completed a 3-beat scenario:
 
-### Character
-- Name: ${crew.name}
-- Rank: ${crew.rank}
-- Department: ${crew.department}
-- Reports to: ${deptHead}
-
-### What happened
 ${beatsRecap}
 
-### Consequences being applied
-${cumulativeConsequences.length > 0 ? cumulativeConsequences.join(', ') : 'No significant consequences.'}
+Consequences that resulted from their choices: ${cumulativeConsequences.length > 0 ? cumulativeConsequences.join(', ') : 'minimal'}
 
-### Instructions
-Generate a 2-3 paragraph resolution narrating how this scenario ended. Tie the outcome to the consequences listed above:
-- If "commendation" is in the consequences, show a senior officer acknowledging the character's performance
-- If "reprimand" is in the consequences, show an awkward debrief with constructive criticism
-- If reputation shifted (cautious+, bold+, diplomatic+, etc.), show a brief moment that reinforces that trait
-- If relationship consequences (rel_*), show a small interaction that reflects the relationship change
+Write a short resolution scene (150-200 words) that shows:
+- How the situation ended
+- How ${crew.name} is affected — tie it to the consequences above (commendation → senior officer acknowledges them; reprimand → awkward debrief; reputation shift → a moment reinforcing that trait; relationship change → brief interaction showing it)
+- The quiet beat after the action settles
 
-This is the debrief — PURE NARRATIVE, no choices, no CHOICE markers. Write it as the scene closes.
-
-Keep it under 200 words. Return ONLY the narrative text, no headers or labels.`;
+WRITE THE SCENE. Do not acknowledge this prompt. Do not summarize. Do not say "here is the resolution" or anything meta. Your entire response must be the narrative text itself, starting with the scene. Example start: "The corridor lights returned to normal as..." or "${crew.name} stood in the observation lounge as..." — begin directly with the prose.`;
 }
