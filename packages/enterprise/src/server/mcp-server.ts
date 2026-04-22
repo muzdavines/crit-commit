@@ -24,12 +24,16 @@ import {
   Department,
   Rank,
   CrewStatus,
+  AssignmentType,
+  CompletedAssignment,
   createCrewMember,
   createDefaultRoster,
   DEPARTMENT_HEADS,
   DEPARTMENT_SKILLS,
 } from '../types.js';
-import { RANK_THRESHOLDS } from '../constants.js';
+import { RANK_THRESHOLDS, ASSIGNMENT_COSTS, RANK_COST_MULTIPLIER } from '../constants.js';
+import { loadNarrativeState, saveNarrativeState, applyConsequences } from './narrative-state.js';
+import { buildDutyAssignmentPrompt } from './scene-prompts.js';
 import {
   readCrewFile,
   writeCrewFile,
@@ -494,6 +498,214 @@ server.tool(
           ``,
           `${name} is now off-duty and available for future assignments. Dismissed.`,
         ].filter(Boolean).join('\n'),
+      }],
+    };
+  },
+);
+
+// --- check_assignments ---
+server.tool(
+  'check_assignments',
+  'Show available assignment types and their costs adjusted by rank. Use this to see what the deployed crewmember can afford.',
+  {},
+  async () => {
+    const dep = loadDeployment();
+    if (!dep) {
+      return { content: [{ type: 'text', text: 'No crewmember is currently deployed. Use deploy_crewmember first.' }] };
+    }
+
+    const roster = loadRoster();
+    const member = roster.crew.find(c => c.id === dep.crewId);
+    if (!member) {
+      return { content: [{ type: 'text', text: `Crewmember ${dep.crewName} not found on roster.` }] };
+    }
+
+    const narrative = loadNarrativeState();
+    if (narrative.activeScene) {
+      return {
+        content: [{
+          type: 'text',
+          text: `${member.name} is already on an assignment. Finish the current scene first by using \`make_choice\`.`,
+        }],
+      };
+    }
+
+    const multiplier = RANK_COST_MULTIPLIER[member.rank];
+    const lines: string[] = ['Available Assignments:', ''];
+
+    for (const aType of Object.values(AssignmentType)) {
+      const baseCost = ASSIGNMENT_COSTS[aType];
+      const adjustedCost = Math.ceil(baseCost * multiplier);
+      const canAfford = member.dutyCredits >= adjustedCost;
+      const icon = canAfford ? '✅' : '🔒';
+      const shortfall = canAfford ? '' : ` (need ${adjustedCost - member.dutyCredits} more)`;
+      lines.push(`${icon} ${aType} — ${adjustedCost} credits${shortfall}`);
+    }
+
+    lines.push('', `Your credits: ${member.dutyCredits}`);
+
+    return { content: [{ type: 'text', text: lines.join('\n') }] };
+  },
+);
+
+// --- play_assignment ---
+server.tool(
+  'play_assignment',
+  'Start an assignment for the deployed crewmember. Deducts credits and returns a scene prompt for Claude to generate the narrative encounter.',
+  {
+    assignment_type: z.string().describe('Assignment type: DUTY, SHIP_CRISIS, AWAY_MISSION, DIPLOMATIC, SPACE_BATTLE, or HOLODECK'),
+  },
+  async ({ assignment_type }: { assignment_type: string }) => {
+    const dep = loadDeployment();
+    if (!dep) {
+      return { content: [{ type: 'text', text: 'No crewmember is currently deployed. Use deploy_crewmember first.' }] };
+    }
+
+    const validTypes = Object.values(AssignmentType) as string[];
+    if (!validTypes.includes(assignment_type)) {
+      return { content: [{ type: 'text', text: `Invalid assignment type "${assignment_type}". Valid types: ${validTypes.join(', ')}` }] };
+    }
+
+    const aType = assignment_type as AssignmentType;
+
+    if (aType !== AssignmentType.DUTY) {
+      return { content: [{ type: 'text', text: `${aType} assignments are not yet available. Only DUTY assignments are currently active.` }] };
+    }
+
+    const roster = loadRoster();
+    const member = roster.crew.find(c => c.id === dep.crewId);
+    if (!member) {
+      return { content: [{ type: 'text', text: `Crewmember ${dep.crewName} not found on roster.` }] };
+    }
+
+    const narrative = loadNarrativeState();
+    if (narrative.activeScene) {
+      return {
+        content: [{
+          type: 'text',
+          text: `${member.name} is already on an assignment. Finish the current scene first by using \`make_choice\`.`,
+        }],
+      };
+    }
+
+    const multiplier = RANK_COST_MULTIPLIER[member.rank];
+    const cost = Math.ceil(ASSIGNMENT_COSTS[aType] * multiplier);
+
+    if (member.dutyCredits < cost) {
+      return {
+        content: [{
+          type: 'text',
+          text: `Not enough credits. ${aType} costs ${cost} credits but ${member.name} only has ${member.dutyCredits}.`,
+        }],
+      };
+    }
+
+    // Deduct credits
+    member.dutyCredits -= cost;
+    member.status = CrewStatus.ON_ASSIGNMENT;
+    saveRoster(roster);
+
+    // Build scene prompt
+    const promptContext = buildDutyAssignmentPrompt(member, narrative);
+
+    // Save active scene
+    narrative.activeScene = {
+      assignmentType: aType,
+      promptContext,
+      choices: [],
+      creditCost: cost,
+      startedAt: Date.now(),
+    };
+    saveNarrativeState(narrative);
+
+    return {
+      content: [{
+        type: 'text',
+        text: [
+          `Assignment accepted. ${cost} credits deducted (${member.dutyCredits} remaining).`,
+          '',
+          '--- SCENE PROMPT (generate the scene based on this) ---',
+          '',
+          promptContext,
+        ].join('\n'),
+      }],
+    };
+  },
+);
+
+// --- make_choice ---
+server.tool(
+  'make_choice',
+  'Resolve the current assignment scene by recording the player\'s choice and applying consequences. Call this after the player picks A, B, or C.',
+  {
+    choice: z.string().describe('The choice made: A, B, or C'),
+    choice_text: z.string().describe('Brief description of the choice'),
+    tags: z.string().describe('Comma-separated personality tags (e.g., "cautious,byTheBook")'),
+    consequences: z.string().describe('Comma-separated consequence codes (e.g., "commendation,cautious+1,skill_Tactical+1")'),
+  },
+  async ({ choice, choice_text, tags, consequences }: { choice: string; choice_text: string; tags: string; consequences: string }) => {
+    const dep = loadDeployment();
+    if (!dep) {
+      return { content: [{ type: 'text', text: 'No crewmember is currently deployed.' }] };
+    }
+
+    const roster = loadRoster();
+    const member = roster.crew.find(c => c.id === dep.crewId);
+    if (!member) {
+      return { content: [{ type: 'text', text: `Crewmember ${dep.crewName} not found on roster.` }] };
+    }
+
+    const narrative = loadNarrativeState();
+    if (!narrative.activeScene) {
+      return { content: [{ type: 'text', text: 'No active assignment scene. Use play_assignment to start one.' }] };
+    }
+
+    const tagList = tags.split(',').map(t => t.trim()).filter(Boolean);
+    const consequenceList = consequences.split(',').map(c => c.trim()).filter(Boolean);
+
+    // Apply consequences to crew member
+    applyConsequences(member, consequenceList);
+
+    // Increment assignments completed and return to ON_DUTY
+    member.assignmentsCompleted += 1;
+    member.status = CrewStatus.ON_DUTY;
+    saveRoster(roster);
+
+    // Record completed assignment
+    const completed: CompletedAssignment = {
+      type: narrative.activeScene.assignmentType,
+      choiceMade: `${choice}: ${choice_text}`,
+      tags: tagList,
+      consequences: consequenceList,
+      timestamp: Date.now(),
+    };
+    narrative.completedAssignments.push(completed);
+
+    // Update recent choice tags (keep last 20)
+    narrative.recentChoiceTags.push(...tagList);
+    if (narrative.recentChoiceTags.length > 20) {
+      narrative.recentChoiceTags = narrative.recentChoiceTags.slice(-20);
+    }
+
+    // Clear active scene
+    narrative.activeScene = null;
+    saveNarrativeState(narrative);
+
+    const appliedLines = consequenceList.map(c => `  - ${c}`).join('\n');
+    return {
+      content: [{
+        type: 'text',
+        text: [
+          `Assignment complete. Choice ${choice} recorded.`,
+          '',
+          `Choice: ${choice_text}`,
+          `Tags: ${tagList.join(', ')}`,
+          '',
+          'Consequences applied:',
+          appliedLines,
+          '',
+          `${member.name} is back on duty. Assignments completed: ${member.assignmentsCompleted}.`,
+        ].join('\n'),
       }],
     };
   },
