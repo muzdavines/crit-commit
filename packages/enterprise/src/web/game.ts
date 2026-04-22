@@ -165,11 +165,6 @@ async function fetchData(): Promise<void> {
     return;
   }
   renderAll();
-
-  // Auto-start generating a duty assignment in the background
-  if (crew.dutyCredits >= ASSIGNMENT_COSTS.DUTY && !pendingScene && !pendingSceneReady) {
-    startBackgroundGeneration('DUTY');
-  }
 }
 
 async function saveCrewData(): Promise<void> {
@@ -886,10 +881,6 @@ function handleKey(e: KeyboardEvent): void {
       resolutionText = '';
       screen = { id: 'assignments' };
       renderAll();
-      // Auto-start next scenario if affordable
-      if (crew && crew.dutyCredits >= ASSIGNMENT_COSTS.DUTY && !pendingScene && !pendingSceneReady) {
-        startBackgroundGeneration('DUTY');
-      }
     }
     return;
   }
