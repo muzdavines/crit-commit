@@ -59,12 +59,15 @@ function handleEndpoint(filename: string, defaultJson: string) {
 
 function generateWithClaude(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('claude', ['-p', prompt, '--no-input'], {
+    execFile('claude', ['-p', prompt], {
       timeout: 120000,
-      maxBuffer: 1024 * 1024,
-    }, (error, stdout) => {
-      if (error) reject(error);
-      else resolve(stdout);
+      maxBuffer: 4 * 1024 * 1024,
+    }, (error, stdout, stderr) => {
+      if (error) {
+        reject(new Error(`Claude CLI failed: ${error.message}\nstderr: ${stderr}`));
+      } else {
+        resolve(stdout);
+      }
     });
   });
 }
@@ -138,8 +141,9 @@ export function enterpriseApiPlugin(): Plugin {
             const response = await generateWithClaude(fullPrompt);
             const scene = parseSceneResponse(response);
             if (!scene) {
+              console.error('[generate-scene] Parse failed. Raw response:', response.slice(0, 500));
               res.statusCode = 500;
-              res.end(JSON.stringify({ error: 'Failed to parse scene response' }));
+              res.end(JSON.stringify({ error: 'Failed to parse scene response', raw: response.slice(0, 200) }));
               return;
             }
 
@@ -151,6 +155,7 @@ export function enterpriseApiPlugin(): Plugin {
               generatedAt: Date.now(),
             }));
           } catch (e: any) {
+            console.error('[generate-scene] Error:', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
