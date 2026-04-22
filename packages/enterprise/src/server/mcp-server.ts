@@ -46,6 +46,7 @@ import {
 import { validateCrewName } from './name-validator.js';
 import { calculateCreditsFromTokens } from './duty-credits.js';
 import { checkPromotionEligibility, applyPromotion } from './promotion.js';
+import { addScene, loadSceneQueue, QueuedScene } from './scene-queue.js';
 
 // ============================================================================
 // STATE HELPERS
@@ -864,6 +865,72 @@ server.tool(
     const narrative = loadNarrativeState();
     const context = buildSeasonContext(narrative);
     return { content: [{ type: 'text' as const, text: context }] };
+  },
+);
+
+// --- queue_scene ---
+server.tool(
+  'queue_scene',
+  'Queue a pre-generated assignment scene for the browser game. Claude generates the scene narrative and choices during the coding session, then calls this tool to store it. The player consumes queued scenes in the browser at localhost:1701.',
+  {
+    assignment_type: z.string().describe('Assignment type: DUTY, SHIP_CRISIS, AWAY_MISSION, DIPLOMATIC, SPACE_BATTLE, or HOLODECK'),
+    narrative: z.string().describe('The scene narrative text (2-4 paragraphs, TNG tone)'),
+    choice_a_text: z.string().describe('Choice A text'),
+    choice_a_tags: z.string().describe('Comma-separated tags for choice A (e.g. "cautious,by-the-book")'),
+    choice_a_consequences: z.string().describe('Comma-separated consequences for choice A (e.g. "cautious+1,rel_laforge_respect+1")'),
+    choice_b_text: z.string().describe('Choice B text'),
+    choice_b_tags: z.string().describe('Comma-separated tags for choice B'),
+    choice_b_consequences: z.string().describe('Comma-separated consequences for choice B'),
+    choice_c_text: z.string().describe('Choice C text'),
+    choice_c_tags: z.string().describe('Comma-separated tags for choice C'),
+    choice_c_consequences: z.string().describe('Comma-separated consequences for choice C'),
+  },
+  async (args) => {
+    const dep = loadDeployment();
+    if (!dep) return { content: [{ type: 'text', text: 'No crewmember deployed.' }] };
+
+    const roster = loadRoster();
+    const member = roster.crew.find(c => c.id === dep.crewId);
+    if (!member) return { content: [{ type: 'text', text: 'Crewmember not found.' }] };
+
+    const scene: QueuedScene = {
+      id: `scene-${Date.now()}`,
+      assignmentType: args.assignment_type,
+      creditCost: 0, // Credits deducted when played in browser, not when queued
+      narrative: args.narrative,
+      choices: [
+        {
+          id: 'A',
+          text: args.choice_a_text,
+          tags: args.choice_a_tags.split(',').map(t => t.trim()).filter(Boolean),
+          consequences: args.choice_a_consequences.split(',').map(c => c.trim()).filter(Boolean),
+        },
+        {
+          id: 'B',
+          text: args.choice_b_text,
+          tags: args.choice_b_tags.split(',').map(t => t.trim()).filter(Boolean),
+          consequences: args.choice_b_consequences.split(',').map(c => c.trim()).filter(Boolean),
+        },
+        {
+          id: 'C',
+          text: args.choice_c_text,
+          tags: args.choice_c_tags.split(',').map(t => t.trim()).filter(Boolean),
+          consequences: args.choice_c_consequences.split(',').map(c => c.trim()).filter(Boolean),
+        },
+      ],
+      generatedAt: Date.now(),
+    };
+
+    addScene(scene);
+
+    const queue = loadSceneQueue();
+
+    return {
+      content: [{
+        type: 'text',
+        text: `Scene queued for ${member.name}. ${queue.scenes.length} scene(s) now waiting in the browser game at localhost:1701.`,
+      }],
+    };
   },
 );
 
