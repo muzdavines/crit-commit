@@ -43,4 +43,21 @@ describe('Narrative State — applyConsequences', () => {
     applyConsequences(crew, ['unknown_thing', 'delay_1_beat']);
     expect(crew.reputation).toEqual(before);
   });
+
+  it('applies relationship consequences', () => {
+    const crew = createCrewMember('crew-01', 'Test', Department.ENGINEERING);
+    applyConsequences(crew, ['rel_laforge_respect+2', 'rel_guinan_trust+1']);
+    expect(crew.relationships).toHaveLength(2);
+    const laforge = crew.relationships.find(r => r.npcId === 'laforge');
+    expect(laforge?.respect).toBe(2);
+    const guinan = crew.relationships.find(r => r.npcId === 'guinan');
+    expect(guinan?.trust).toBe(1);
+  });
+
+  it('clamps relationship scores to -10..10', () => {
+    const crew = createCrewMember('crew-01', 'Test', Department.SCIENCE);
+    applyConsequences(crew, ['rel_data_respect+8', 'rel_data_respect+5']);
+    const data = crew.relationships.find(r => r.npcId === 'data');
+    expect(data?.respect).toBe(10);
+  });
 });

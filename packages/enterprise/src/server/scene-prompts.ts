@@ -1,4 +1,5 @@
-import { CrewMember, NarrativeState, DEPARTMENT_HEADS } from '../types.js';
+import { CrewMember, NarrativeState, Relationship, DEPARTMENT_HEADS } from '../types.js';
+import { getNPCsForDepartment } from './npc-database.js';
 
 export function buildDutyAssignmentPrompt(crew: CrewMember, narrative: NarrativeState): string {
   const recentTags = narrative.recentChoiceTags.slice(-10);
@@ -28,6 +29,13 @@ ${logContext}
 Assignments completed: ${crew.assignmentsCompleted}
 Evaluation score: ${crew.evaluationScore}/100
 
+### Relationships
+${buildRelationshipSection(crew.relationships)}
+
+### Available NPCs for this scene
+${buildNPCSection(crew.department)}
+Guinan is always available in Ten Forward for personal moments.
+
 ### Instructions
 Generate a SHORT duty assignment scene (2-4 paragraphs) appropriate to their department and rank. This is a routine duty event — not an epic mission. Think: a problem in their department, an interaction with a coworker, a minor decision to make.
 
@@ -47,6 +55,22 @@ The choices should reflect different personality approaches:
 - Canon characters (${DEPARTMENT_HEADS[crew.department]}, Guinan, etc.) must behave in-character
 - Never reference the player's real code, files, or project
 - Keep it under 200 words total (this is a quick scene, not an episode)`;
+}
+
+function buildRelationshipSection(relationships: Relationship[]): string {
+  if (relationships.length === 0) {
+    return 'No established relationships yet.';
+  }
+  return relationships.map(r => {
+    const total = r.respect + r.trust + r.friendship;
+    const level = total >= 8 ? 'Strong' : total >= 3 ? 'Developing' : total <= -3 ? 'Strained' : 'Acquaintance';
+    return `- ${r.npcName} [${level}]: Respect ${r.respect}, Trust ${r.trust}, Friendship ${r.friendship}`;
+  }).join('\n');
+}
+
+function buildNPCSection(department: string): string {
+  const npcs = getNPCsForDepartment(department);
+  return npcs.map(n => `- ${n.name} (${n.role}): ${n.personality}`).join('\n');
 }
 
 export function parseChoicesFromResponse(response: string): { id: string; text: string }[] {

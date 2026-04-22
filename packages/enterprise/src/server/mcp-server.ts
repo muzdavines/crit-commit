@@ -34,6 +34,7 @@ import {
 import { RANK_THRESHOLDS, ASSIGNMENT_COSTS, RANK_COST_MULTIPLIER } from '../constants.js';
 import { loadNarrativeState, saveNarrativeState, applyConsequences } from './narrative-state.js';
 import { buildDutyAssignmentPrompt } from './scene-prompts.js';
+import { getNPCsForDepartment } from './npc-database.js';
 import {
   readCrewFile,
   writeCrewFile,
@@ -709,6 +710,51 @@ server.tool(
         ].join('\n'),
       }],
     };
+  },
+);
+
+// --- check_relationships ---
+server.tool(
+  'check_relationships',
+  'View the deployed crewmember\'s relationships with NPCs aboard the Enterprise.',
+  {},
+  async () => {
+    const dep = loadDeployment();
+    if (!dep) return { content: [{ type: 'text', text: 'No crewmember deployed.' }] };
+
+    const roster = loadRoster();
+    const member = roster.crew.find(c => c.id === dep.crewId);
+    if (!member) return { content: [{ type: 'text', text: 'Crewmember not found.' }] };
+
+    const lines = [`Relationships for ${member.rank} ${member.name}:\n`];
+
+    if (member.relationships.length === 0) {
+      lines.push('No established relationships yet. Complete assignments to build connections with the crew.');
+    } else {
+      // Sort by total score descending
+      const sorted = [...member.relationships].sort((a, b) =>
+        (b.respect + b.trust + b.friendship) - (a.respect + a.trust + a.friendship)
+      );
+
+      for (const rel of sorted) {
+        const total = rel.respect + rel.trust + rel.friendship;
+        const level = total >= 8 ? 'Strong' : total >= 3 ? 'Developing' : total <= -3 ? 'Strained' : 'Acquaintance';
+        lines.push(`${rel.npcName} [${level}]`);
+        lines.push(`  Respect: ${rel.respect} | Trust: ${rel.trust} | Friendship: ${rel.friendship}`);
+        if (rel.lastInteraction) lines.push(`  Last: "${rel.lastInteraction}"`);
+        lines.push('');
+      }
+    }
+
+    // Show NPCs not yet met
+    const knownIds = new Set(member.relationships.map(r => r.npcId));
+    const deptNPCs = getNPCsForDepartment(member.department);
+    const unmet = deptNPCs.filter(n => !knownIds.has(n.id));
+    if (unmet.length > 0) {
+      lines.push(`NPCs you haven't met yet: ${unmet.map(n => n.name).join(', ')}`);
+    }
+
+    return { content: [{ type: 'text', text: lines.join('\n') }] };
   },
 );
 
