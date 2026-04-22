@@ -358,3 +358,115 @@ export function parseChoicesFromResponse(response: string): { id: string; text: 
   }
   return choices;
 }
+
+// ── Multi-Beat Scenario Prompts ──────────────────────
+
+export interface PreviousBeat {
+  narrative: string;
+  choiceText: string;
+  tags: string[];
+}
+
+export function buildBeatPrompt(
+  crew: CrewMember,
+  narrative: NarrativeState,
+  assignmentType: AssignmentType,
+  beatNumber: number,
+  previousBeats: PreviousBeat[],
+): string {
+  const deptHead = DEPARTMENT_HEADS[crew.department];
+  const recentTags = (narrative.recentChoiceTags ?? []).slice(-5);
+  const personalityNote = recentTags.length > 0
+    ? `Recent behavioral tendencies: ${recentTags.join(', ')}`
+    : 'No established behavioral pattern yet.';
+
+  const previousSection = previousBeats.length === 0
+    ? 'This is the opening beat of the scenario.'
+    : previousBeats.map((b, i) =>
+        `BEAT ${i + 1} NARRATIVE:\n${b.narrative}\n\nBEAT ${i + 1} CHOICE: ${b.choiceText} (tags: ${b.tags.join(', ')})`
+      ).join('\n\n');
+
+  const stageGuidance = beatNumber === 1
+    ? 'Set up the scenario. Introduce the situation and stakes. Present the first meaningful decision.'
+    : beatNumber === 2
+      ? 'Complicate things based on the previous choice. Raise the stakes. The situation should now be more complex or urgent.'
+      : 'This is the climactic decision. The scenario reaches its critical moment. The next choice determines the outcome.';
+
+  return `## ASSIGNMENT BEAT ${beatNumber} OF 3 — ${assignmentType.replace(/_/g, ' ')}
+
+You are the game master for a Star Trek TNG RPG. Generate beat ${beatNumber} of a 3-beat scenario.
+
+### Character
+- Name: ${crew.name}
+- Rank: ${crew.rank}
+- Department: ${crew.department}
+- Reports to: ${deptHead}
+- Background: ${crew.background || 'Standard Starfleet Academy graduate.'}
+- ${personalityNote}
+
+### Previous beats in this scenario
+${previousSection}
+
+### Instructions
+${stageGuidance}
+
+Keep the narrative SHORT — 1-2 paragraphs max. The player needs to make a choice quickly.
+
+Return your response in this EXACT format:
+
+NARRATIVE:
+[1-2 paragraph scene text]
+
+CHOICE A: [choice text]
+TAGS: [comma-separated personality tags like cautious, by-the-book]
+CONSEQUENCES: [comma-separated codes like cautious+1, commendation, rel_laforge_respect+1]
+
+CHOICE B: [choice text]
+TAGS: [tags]
+CONSEQUENCES: [codes]
+
+CHOICE C: [choice text]
+TAGS: [tags]
+CONSEQUENCES: [codes]
+
+Tone: TNG-appropriate (PG), canon characters in-character, no real-world code references.`;
+}
+
+export function buildResolutionPrompt(
+  crew: CrewMember,
+  assignmentType: AssignmentType,
+  allBeats: PreviousBeat[],
+  cumulativeConsequences: string[],
+): string {
+  const deptHead = DEPARTMENT_HEADS[crew.department];
+  const beatsRecap = allBeats.map((b, i) =>
+    `BEAT ${i + 1}: ${b.narrative.replace(/\n+/g, ' ').slice(0, 300)}...\n  CHOSE: ${b.choiceText}`
+  ).join('\n\n');
+
+  return `## ASSIGNMENT RESOLUTION — ${assignmentType.replace(/_/g, ' ')}
+
+You are the game master for a Star Trek TNG RPG. Generate the final resolution narrative for a completed 3-beat scenario.
+
+### Character
+- Name: ${crew.name}
+- Rank: ${crew.rank}
+- Department: ${crew.department}
+- Reports to: ${deptHead}
+
+### What happened
+${beatsRecap}
+
+### Consequences being applied
+${cumulativeConsequences.length > 0 ? cumulativeConsequences.join(', ') : 'No significant consequences.'}
+
+### Instructions
+Generate a 2-3 paragraph resolution narrating how this scenario ended. Tie the outcome to the consequences listed above:
+- If "commendation" is in the consequences, show a senior officer acknowledging the character's performance
+- If "reprimand" is in the consequences, show an awkward debrief with constructive criticism
+- If reputation shifted (cautious+, bold+, diplomatic+, etc.), show a brief moment that reinforces that trait
+- If relationship consequences (rel_*), show a small interaction that reflects the relationship change
+
+This is the debrief — PURE NARRATIVE, no choices, no CHOICE markers. Write it as the scene closes.
+
+Keep it under 200 words. Return ONLY the narrative text, no headers or labels.`;
+}

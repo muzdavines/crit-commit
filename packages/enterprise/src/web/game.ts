@@ -88,7 +88,10 @@ type Screen =
   | { id: 'dashboard' }
   | { id: 'assignments' }
   | { id: 'generating' }
-  | { id: 'playing'; revealed: boolean }
+  | { id: 'playing'; beatNumber: number; revealed: boolean }
+  | { id: 'generating-next' }
+  | { id: 'generating-resolution' }
+  | { id: 'resolution'; revealed: boolean }
   | { id: 'relationships' }
   | { id: 'mission-log' }
   | { id: 'service-record' };
@@ -115,11 +118,16 @@ let crew: CrewMember | null = null;
 let crewId = '';
 let screen: Screen = { id: 'dashboard' };
 let typewriterAbort: (() => void) | null = null;
-let activeScene: any = null; // Currently playing scene (from API generation)
 let pendingScene: Promise<any> | null = null; // Background generation in progress
 let pendingSceneReady: any = null; // Resolved scene waiting to be played
 let pendingSceneType: string = ''; // Type of scene being generated
 let pendingSceneError: string = ''; // Error message if generation failed
+
+// Multi-beat scenario state
+let currentScenarioType: string = '';
+let scenarioBeats: Array<{ narrative: string; choiceText: string; tags: string[]; consequences: string[] }> = [];
+let activeBeat: any = null; // The current beat being played
+let resolutionText: string = '';
 
 // ── Helpers ─────────────────────────────────────────
 
@@ -235,8 +243,11 @@ function renderScreen(): void {
   switch (screen.id) {
     case 'dashboard': renderDashboard(el); break;
     case 'assignments': renderAssignments(el); break;
-    case 'generating': renderGenerating(el); break;
+    case 'generating': renderGenerating(el, 'Generating Assignment...'); break;
+    case 'generating-next': renderGenerating(el, `Generating Beat ${scenarioBeats.length + 1}...`); break;
+    case 'generating-resolution': renderGenerating(el, 'Generating Resolution...'); break;
     case 'playing': renderPlaying(el); break;
+    case 'resolution': /* managed by startResolution */ break;
     case 'relationships': renderRelationships(el); break;
     case 'mission-log': renderMissionLog(el); break;
     case 'service-record': renderServiceRecord(el); break;
@@ -246,12 +257,25 @@ function renderScreen(): void {
 function renderFooter(): void {
   const el = document.getElementById('footer')!;
   if (screen.id === 'playing') {
-    const s = screen as { id: 'playing'; revealed: boolean };
+    const s = screen as { id: 'playing'; beatNumber: number; revealed: boolean };
     if (!s.revealed) {
       el.innerHTML = '<span class="key-hint">[ANY KEY] Skip typewriter</span>';
     } else {
       el.innerHTML = '<span class="key-hint">[A] Choice A</span><span class="key-hint">[B] Choice B</span><span class="key-hint">[C] Choice C</span>';
     }
+    return;
+  }
+  if (screen.id === 'resolution') {
+    const s = screen as { id: 'resolution'; revealed: boolean };
+    if (!s.revealed) {
+      el.innerHTML = '<span class="key-hint">[ANY KEY] Skip typewriter</span>';
+    } else {
+      el.innerHTML = '<span class="key-hint">[ENTER] Continue</span>';
+    }
+    return;
+  }
+  if (screen.id === 'generating' || screen.id === 'generating-next' || screen.id === 'generating-resolution') {
+    el.innerHTML = '<span class="key-hint">Generating...</span>';
     return;
   }
   el.innerHTML = `
@@ -392,21 +416,21 @@ function renderAssignments(el: HTMLElement): void {
   `;
 }
 
-function renderGenerating(el: HTMLElement): void {
+function renderGenerating(el: HTMLElement, title: string = 'Generating Assignment...'): void {
   el.innerHTML = `
     <div class="panel orange">
-      <div class="panel-head">Incoming Transmission</div>
+      <div class="panel-head">${esc(title)}</div>
       <div class="panel-body loading-panel">
-        <div style="font-size:20px;margin-bottom:12px">Generating Assignment...</div>
+        <div style="font-size:20px;margin-bottom:12px">${esc(title)}</div>
         <div style="color:var(--ltblue)">Incoming transmission from Starfleet Command</div>
         <div class="loading-bar"><div class="loading-bar-fill"></div></div>
-        <div style="margin-top:12px;font-size:12px;color:#666">This may take 30-60 seconds</div>
+        <div style="margin-top:12px;font-size:12px;color:#666">Working...</div>
       </div>
     </div>
   `;
 }
 
-/** Start generating a scene in the background. Doesn't block or change screens. */
+/** Start generating a scenario's first beat in the background. Doesn't block or change screens. */
 function startBackgroundGeneration(type: string): void {
   if (pendingScene || !crew) return;
   const cost = (ASSIGNMENT_COSTS as any)[type];
@@ -419,17 +443,18 @@ function startBackgroundGeneration(type: string): void {
   // Re-render assignments if we're on that screen
   if (screen.id === 'assignments') renderAll();
 
-  pendingScene = fetch(API + '/api/generate-scene', {
+  // Fetch beat 1 (no previous beats)
+  pendingScene = fetch(API + '/api/generate-beat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ assignmentType: type, crewId }),
+    body: JSON.stringify({ assignmentType: type, crewId, beatNumber: 1, previousBeats: [] }),
   })
     .then(res => {
       if (!res.ok) throw new Error('Generation failed');
       return res.json();
     })
-    .then(scene => {
-      pendingSceneReady = scene;
+    .then(beat => {
+      pendingSceneReady = beat;
       pendingScene = null;
       if (screen.id === 'assignments') renderAll();
     })
@@ -440,7 +465,7 @@ function startBackgroundGeneration(type: string): void {
     });
 }
 
-/** Play the ready scene — deduct credits and start typewriter */
+/** Play the ready scenario — deduct credits and start beat 1 */
 async function playReadyScene(): Promise<void> {
   if (!pendingSceneReady || !crew) return;
   const type = pendingSceneType;
@@ -451,45 +476,15 @@ async function playReadyScene(): Promise<void> {
   crew.dutyCredits -= cost;
   await saveCrewData();
 
-  activeScene = pendingSceneReady;
+  // Start the scenario
+  currentScenarioType = type;
+  scenarioBeats = [];
+  activeBeat = pendingSceneReady;
   pendingSceneReady = null;
   pendingSceneType = '';
 
-  // startPlaying will set screen state, render sidebar/footer, and trigger typewriter
   renderSidebar();
-  startPlaying();
-}
-
-/** Pick a specific assignment type to generate */
-async function generateAndPlayScene(type: string): Promise<void> {
-  if (!crew) return;
-  const cost = (ASSIGNMENT_COSTS as any)[type];
-  if (cost === undefined || crew.dutyCredits < cost) return;
-
-  // Deduct credits
-  crew.dutyCredits -= cost;
-  await saveCrewData();
-
-  // Show loading
-  screen = { id: 'generating' };
-  renderAll();
-
-  try {
-    const res = await fetch(API + '/api/generate-scene', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ assignmentType: type, crewId }),
-    });
-    if (!res.ok) throw new Error('Generation failed');
-    activeScene = await res.json();
-    screen = { id: 'playing', revealed: false };
-    renderAll();
-  } catch (e) {
-    crew.dutyCredits += cost;
-    await saveCrewData();
-    screen = { id: 'assignments' };
-    renderAll();
-  }
+  startPlayingBeat(1);
 }
 
 // ── Playing (typewriter + choices) ──────────────────
@@ -517,16 +512,16 @@ async function typewrite(element: HTMLElement, text: string, speed = 30): Promis
   });
 }
 
-async function startPlaying(): Promise<void> {
-  if (!activeScene || !crew) return;
+async function startPlayingBeat(beatNumber: number): Promise<void> {
+  if (!activeBeat || !crew) return;
 
-  screen = { id: 'playing', revealed: false };
+  screen = { id: 'playing', beatNumber, revealed: false };
   renderFooter();
 
   const el = document.getElementById('main-content')!;
   el.innerHTML = `
     <div class="panel">
-      <div class="panel-head">${esc((activeScene.assignmentType || '').replace(/_/g, ' '))}</div>
+      <div class="panel-head">${esc(currentScenarioType.replace(/_/g, ' '))} — Beat ${beatNumber} of 3</div>
       <div class="panel-body">
         <div class="typewriter-text" id="narrative-text"></div>
         <div class="choices" id="choices-area" style="display:none"></div>
@@ -535,16 +530,16 @@ async function startPlaying(): Promise<void> {
   `;
 
   const textEl = document.getElementById('narrative-text')!;
-  await typewrite(textEl, activeScene.narrative);
+  await typewrite(textEl, activeBeat.narrative);
 
   // Reveal choices
-  screen = { id: 'playing', revealed: true };
+  screen = { id: 'playing', beatNumber, revealed: true };
   renderFooter();
 
   const choicesEl = document.getElementById('choices-area')!;
   choicesEl.style.display = 'flex';
   const keys = ['A', 'B', 'C'];
-  choicesEl.innerHTML = activeScene.choices.map((c: any, i: number) => `
+  choicesEl.innerHTML = activeBeat.choices.map((c: any, i: number) => `
     <div class="choice-btn" data-choice="${i}">
       <span class="choice-key">[${keys[i]}]</span> ${esc(c.text)}
     </div>
@@ -553,13 +548,13 @@ async function startPlaying(): Promise<void> {
   choicesEl.querySelectorAll('.choice-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = parseInt((btn as HTMLElement).dataset.choice!);
-      makeChoice(idx);
+      makeBeatChoice(idx);
     });
   });
 }
 
 function renderPlaying(el: HTMLElement): void {
-  // Managed by startPlaying; if re-rendered show a loading state
+  // Managed by startPlayingBeat; if re-rendered show a loading state
   if (el.children.length === 0) {
     el.innerHTML = '<div class="panel"><div class="panel-head">Loading Scene...</div><div class="panel-body"><div class="empty">PREPARING ASSIGNMENT...</div></div></div>';
   }
@@ -634,67 +629,140 @@ function applyConsequences(crew: CrewMember, consequences: string[]): string[] {
   return summary;
 }
 
-async function makeChoice(choiceIndex: number): Promise<void> {
-  if (!activeScene || !crew || !narrativeData) return;
-
-  const choice = activeScene.choices[choiceIndex];
+async function makeBeatChoice(choiceIndex: number): Promise<void> {
+  if (!activeBeat || !crew || !narrativeData) return;
+  const choice = activeBeat.choices[choiceIndex];
   if (!choice) return;
 
-  // Apply consequences
-  const summary = applyConsequences(crew, choice.consequences);
-
-  // Credits already deducted when generation started
-  crew.assignmentsCompleted++;
-
-  // Record completed assignment
-  narrativeData.completedAssignments.push({
-    type: activeScene.assignmentType,
-    choiceMade: choice.text,
+  // Record this beat
+  scenarioBeats.push({
+    narrative: activeBeat.narrative,
+    choiceText: choice.text,
     tags: choice.tags,
     consequences: choice.consequences,
-    timestamp: Date.now(),
   });
 
-  // Add tags to recent
+  // Apply consequences to crew immediately (so sidebar updates)
+  applyConsequences(crew, choice.consequences);
+
+  // Track tags in narrative recent
   narrativeData.recentChoiceTags.push(...choice.tags);
   if (narrativeData.recentChoiceTags.length > 20) {
     narrativeData.recentChoiceTags = narrativeData.recentChoiceTags.slice(-20);
   }
-
-  // Clear active scene
-  activeScene = null;
-
-  // Save all state
   await Promise.all([saveCrewData(), saveNarrativeData()]);
 
-  // Show consequence summary
+  const currentBeat = (screen as any).beatNumber || scenarioBeats.length;
+
+  if (currentBeat < 3) {
+    // Generate next beat
+    screen = { id: 'generating-next' };
+    renderAll();
+
+    try {
+      const res = await fetch(API + '/api/generate-beat', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          assignmentType: currentScenarioType,
+          crewId,
+          beatNumber: currentBeat + 1,
+          previousBeats: scenarioBeats,
+        }),
+      });
+      if (!res.ok) throw new Error('Generation failed');
+      activeBeat = await res.json();
+      startPlayingBeat(currentBeat + 1);
+    } catch (e) {
+      alert('Failed to generate next beat. Returning to assignments.');
+      screen = { id: 'assignments' };
+      renderAll();
+    }
+  } else {
+    // Beat 3 done — generate resolution
+    screen = { id: 'generating-resolution' };
+    renderAll();
+
+    const cumulativeConsequences = scenarioBeats.flatMap(b => b.consequences);
+
+    try {
+      const res = await fetch(API + '/api/generate-resolution', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          assignmentType: currentScenarioType,
+          crewId,
+          allBeats: scenarioBeats,
+          cumulativeConsequences,
+        }),
+      });
+      if (!res.ok) throw new Error('Resolution generation failed');
+      const data = await res.json();
+      resolutionText = data.narrative;
+
+      // Increment assignment counter
+      crew.assignmentsCompleted++;
+
+      // Record completed assignment
+      narrativeData.completedAssignments.push({
+        type: currentScenarioType as any,
+        choiceMade: scenarioBeats.map((b, i) => `Beat ${i + 1}: ${b.choiceText}`).join(' | '),
+        tags: scenarioBeats.flatMap(b => b.tags),
+        consequences: cumulativeConsequences,
+        timestamp: Date.now(),
+      });
+
+      await Promise.all([saveCrewData(), saveNarrativeData()]);
+
+      screen = { id: 'resolution', revealed: false };
+      startResolution();
+    } catch (e) {
+      alert('Failed to generate resolution. Returning to assignments.');
+      screen = { id: 'assignments' };
+      renderAll();
+    }
+  }
+}
+
+async function startResolution(): Promise<void> {
+  if (!crew) return;
+  renderSidebar();
+  renderFooter();
+
+  const cumulativeConsequences = scenarioBeats.flatMap(b => b.consequences);
+  const summary: string[] = [];
+  for (const c of cumulativeConsequences) {
+    if (c === 'commendation') summary.push('⭐ Commendation received');
+    else if (c === 'reprimand') summary.push('⚠️ Reprimand noted');
+    else if (c.match(/^skill_/)) summary.push(`📈 ${c}`);
+    else if (c.match(/^(cautious|bold|diplomatic|direct|byTheBook|creative)[+-]/)) summary.push(`🎭 ${c}`);
+    else if (c.match(/^rel_/)) summary.push(`👥 ${c}`);
+  }
+  const uniqueSummary = Array.from(new Set(summary));
+
   const el = document.getElementById('main-content')!;
   el.innerHTML = `
     <div class="panel orange">
-      <div class="panel-head">Assignment Complete</div>
+      <div class="panel-head">Assignment Resolution — ${esc(currentScenarioType.replace(/_/g, ' '))}</div>
       <div class="panel-body">
-        <div class="detail-label">Choice Made</div>
-        <div class="detail-value" style="margin-bottom:12px">${esc(choice.text)}</div>
-        <div class="detail-label">Consequences</div>
-        ${summary.length > 0
-          ? summary.map(s => `<div class="consequence">${esc(s)}</div>`).join('')
-          : '<div class="empty">No immediate effects</div>'}
-        <div style="margin-top:12px;font-size:12px;color:#666">
-          Remaining credits: ${crew.dutyCredits} DC
+        <div class="typewriter-text" id="resolution-text" style="min-height:150px"></div>
+        <div id="resolution-consequences" style="display:none;margin-top:12px">
+          <div class="detail-label">Consequences</div>
+          ${uniqueSummary.length > 0
+            ? uniqueSummary.map(s => `<div class="consequence">${esc(s)}</div>`).join('')
+            : '<div class="empty">No significant changes</div>'}
         </div>
       </div>
     </div>
   `;
 
-  // Return to assignments after delay + auto-generate next scene
-  setTimeout(() => {
-    screen = { id: 'assignments' };
-    renderAll();
-    // Auto-start next generation if player can afford it
-    if (crew && crew.dutyCredits >= ASSIGNMENT_COSTS.DUTY && !pendingScene && !pendingSceneReady) {
-      startBackgroundGeneration('DUTY');
-    }
-  }, 2500);
+  const textEl = document.getElementById('resolution-text')!;
+  await typewrite(textEl, resolutionText);
+
+  // Show consequences and reveal
+  document.getElementById('resolution-consequences')!.style.display = 'block';
+  screen = { id: 'resolution', revealed: true };
+  renderFooter();
 }
 
 // ── Relationships ───────────────────────────────────
@@ -786,17 +854,36 @@ function handleKey(e: KeyboardEvent): void {
   const key = e.key.toLowerCase();
 
   // Block input during generation
-  if (screen.id === 'generating') return;
+  if (screen.id === 'generating' || screen.id === 'generating-next' || screen.id === 'generating-resolution') return;
 
-  // In playing screen, choices are handled differently
+  // In playing screen, choices
   if (screen.id === 'playing') {
-    const s = screen as { id: 'playing'; revealed: boolean };
+    const s = screen as { id: 'playing'; beatNumber: number; revealed: boolean };
     if (s.revealed) {
-      if (key === 'a') { makeChoice(0); return; }
-      if (key === 'b') { makeChoice(1); return; }
-      if (key === 'c') { makeChoice(2); return; }
+      if (key === 'a') { makeBeatChoice(0); return; }
+      if (key === 'b') { makeBeatChoice(1); return; }
+      if (key === 'c') { makeBeatChoice(2); return; }
     }
     // Skip typewriter is handled by the typewrite function's own listener
+    return;
+  }
+
+  // In resolution screen, Enter to continue
+  if (screen.id === 'resolution') {
+    const s = screen as { id: 'resolution'; revealed: boolean };
+    if (s.revealed && key === 'enter') {
+      // Clean up and return to assignments
+      activeBeat = null;
+      scenarioBeats = [];
+      currentScenarioType = '';
+      resolutionText = '';
+      screen = { id: 'assignments' };
+      renderAll();
+      // Auto-start next scenario if affordable
+      if (crew && crew.dutyCredits >= ASSIGNMENT_COSTS.DUTY && !pendingScene && !pendingSceneReady) {
+        startBackgroundGeneration('DUTY');
+      }
+    }
     return;
   }
 

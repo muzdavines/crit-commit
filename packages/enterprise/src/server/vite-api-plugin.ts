@@ -3,7 +3,7 @@ import * as fs from 'fs';
 import * as path from 'path';
 import { execFile } from 'child_process';
 import { resolvePath, SAVE_DIR, CREW_FILE } from '../constants.js';
-import { buildAssignmentPrompt } from './scene-prompts.js';
+import { buildAssignmentPrompt, buildBeatPrompt, buildResolutionPrompt } from './scene-prompts.js';
 import { AssignmentType } from '../types.js';
 
 const saveDir = resolvePath(SAVE_DIR);
@@ -59,7 +59,7 @@ function handleEndpoint(filename: string, defaultJson: string) {
 
 function generateWithClaude(prompt: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    execFile('claude', ['-p', prompt], {
+    execFile('claude', ['-p', prompt, '--model', 'sonnet'], {
       timeout: 120000,
       maxBuffer: 4 * 1024 * 1024,
     }, (error, stdout, stderr) => {
@@ -156,6 +156,107 @@ export function enterpriseApiPlugin(): Plugin {
             }));
           } catch (e: any) {
             console.error('[generate-scene] Error:', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+          }
+        });
+      });
+
+      // Generate a single beat of a multi-beat scenario
+      server.middlewares.use('/api/generate-beat', (req: any, res: any) => {
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"error":"POST only"}');
+          return;
+        }
+
+        let body = '';
+        req.on('data', (chunk: string) => body += chunk);
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          try {
+            const { assignmentType, crewId, beatNumber, previousBeats } = JSON.parse(body);
+            const crewRaw = readFile(CREW_FILE);
+            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+            const crew = roster.crew.find((c: any) => c.id === crewId);
+            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+
+            const narrativeRaw = readFile(NARRATIVE_FILE);
+            const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
+              version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
+              stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
+            };
+
+            const prompt = buildBeatPrompt(crew as any, narrative as any, assignmentType as AssignmentType, beatNumber, previousBeats || []);
+            const response = await generateWithClaude(prompt);
+            const scene = parseSceneResponse(response);
+            if (!scene) {
+              console.error('[generate-beat] Parse failed. Raw response:', response.slice(0, 500));
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: 'Failed to parse beat response', raw: response.slice(0, 200) }));
+              return;
+            }
+
+            res.end(JSON.stringify({
+              beatNumber,
+              narrative: scene.narrative,
+              choices: scene.choices,
+              generatedAt: Date.now(),
+            }));
+          } catch (e: any) {
+            console.error('[generate-beat] Error:', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+          }
+        });
+      });
+
+      // Generate the resolution narrative for a completed scenario
+      server.middlewares.use('/api/generate-resolution', (req: any, res: any) => {
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"error":"POST only"}');
+          return;
+        }
+
+        let body = '';
+        req.on('data', (chunk: string) => body += chunk);
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          try {
+            const { assignmentType, crewId, allBeats, cumulativeConsequences } = JSON.parse(body);
+            const crewRaw = readFile(CREW_FILE);
+            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+            const crew = roster.crew.find((c: any) => c.id === crewId);
+            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+
+            const prompt = buildResolutionPrompt(crew as any, assignmentType as AssignmentType, allBeats || [], cumulativeConsequences || []);
+            const response = await generateWithClaude(prompt);
+
+            res.end(JSON.stringify({
+              narrative: response.trim(),
+              generatedAt: Date.now(),
+            }));
+          } catch (e: any) {
+            console.error('[generate-resolution] Error:', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
