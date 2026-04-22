@@ -8,7 +8,7 @@
     "enterprise-mcp": "dist/server/mcp-server.js"
   },
   "scripts": {
-    "build": "tsc -b && cp src/web/lcars.html dist/web/lcars.html",
+    "build": "tsc -b && mkdir -p dist/web && cp src/web/main.html src/web/game.html src/web/shared.css dist/web/",
     "dev": "vite",
     "build:web": "vite build --config vite.config.ts",
     "test": "vitest run",
