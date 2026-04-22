@@ -142,3 +142,48 @@ export function createDefaultRoster(): CrewRoster {
     lastSaved: new Date().toISOString(),
   };
 }
+
+// ── Narrative Types ──────────────────────────────────
+
+export interface Choice {
+  id: string;
+  text: string;
+  tags: string[];
+  consequences: string[];
+}
+
+export interface ActiveScene {
+  assignmentType: AssignmentType;
+  promptContext: string;
+  choices: Choice[];
+  creditCost: number;
+  startedAt: number;
+}
+
+export interface CompletedAssignment {
+  type: AssignmentType;
+  choiceMade: string;
+  tags: string[];
+  consequences: string[];
+  timestamp: number;
+}
+
+export interface NarrativeState {
+  version: number;
+  activeScene: ActiveScene | null;
+  completedAssignments: CompletedAssignment[];
+  recentChoiceTags: string[];
+  stardateLog: string[];
+  lastSaved: number;
+}
+
+export function createDefaultNarrativeState(): NarrativeState {
+  return {
+    version: 1,
+    activeScene: null,
+    completedAssignments: [],
+    recentChoiceTags: [],
+    stardateLog: [],
+    lastSaved: Date.now(),
+  };
+}
