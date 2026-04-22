@@ -1,7 +1,10 @@
 import type { Plugin } from 'vite';
 import * as fs from 'fs';
 import * as path from 'path';
+import { execFile } from 'child_process';
 import { resolvePath, SAVE_DIR, CREW_FILE } from '../constants.js';
+import { buildAssignmentPrompt } from './scene-prompts.js';
+import { AssignmentType } from '../types.js';
 
 const saveDir = resolvePath(SAVE_DIR);
 const NARRATIVE_FILE = 'narrative.json';
@@ -52,6 +55,41 @@ function handleEndpoint(filename: string, defaultJson: string) {
   };
 }
 
+// ── Claude CLI Scene Generation ──────────────────────
+
+function generateWithClaude(prompt: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile('claude', ['-p', prompt, '--no-input'], {
+      timeout: 120000,
+      maxBuffer: 1024 * 1024,
+    }, (error, stdout) => {
+      if (error) reject(error);
+      else resolve(stdout);
+    });
+  });
+}
+
+function parseSceneResponse(response: string): { narrative: string; choices: Array<{ id: string; text: string; tags: string[]; consequences: string[] }> } | null {
+  const narrativeMatch = response.match(/NARRATIVE:\s*\n([\s\S]*?)(?=\nCHOICE A:)/i);
+  if (!narrativeMatch) return null;
+  const narrative = narrativeMatch[1].trim();
+  const choices: Array<{ id: string; text: string; tags: string[]; consequences: string[] }> = [];
+
+  for (const letter of ['A', 'B', 'C']) {
+    const pattern = new RegExp(`CHOICE ${letter}:\\s*(.+?)\\nTAGS:\\s*(.+?)\\nCONSEQUENCES:\\s*(.+?)(?=\\nCHOICE [A-C]:|\\s*$)`, 'is');
+    const match = response.match(pattern);
+    if (match) {
+      choices.push({
+        id: letter,
+        text: match[1].trim(),
+        tags: match[2].trim().split(',').map((t: string) => t.trim()).filter(Boolean),
+        consequences: match[3].trim().split(',').map((c: string) => c.trim()).filter(Boolean),
+      });
+    }
+  }
+  return choices.length >= 3 ? { narrative, choices } : null;
+}
+
 export function enterpriseApiPlugin(): Plugin {
   return {
     name: 'enterprise-api',
@@ -59,6 +97,65 @@ export function enterpriseApiPlugin(): Plugin {
       server.middlewares.use('/api/crew', handleEndpoint(CREW_FILE, '{"version":1,"crew":[],"lastSaved":""}'));
       server.middlewares.use('/api/narrative', handleEndpoint(NARRATIVE_FILE, '{"version":1,"activeScene":null,"completedAssignments":[],"recentChoiceTags":[],"stardateLog":[],"currentSeason":null,"completedSeasons":[],"personalArc":"","personalArcProgress":[],"lastSaved":0}'));
       server.middlewares.use('/api/scenes', handleEndpoint(SCENE_QUEUE_FILE, '{"scenes":[]}'));
+
+      // On-demand scene generation via Claude CLI
+      server.middlewares.use('/api/generate-scene', (req: any, res: any) => {
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"error":"POST only"}');
+          return;
+        }
+
+        let body = '';
+        req.on('data', (chunk: string) => body += chunk);
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          try {
+            const { assignmentType, crewId } = JSON.parse(body);
+            const crewRaw = readFile(CREW_FILE);
+            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+            const crew = roster.crew.find((c: any) => c.id === crewId);
+            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+
+            const narrativeRaw = readFile(NARRATIVE_FILE);
+            const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
+              version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
+              stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
+            };
+
+            const basePrompt = buildAssignmentPrompt(crew as any, narrative as any, assignmentType as AssignmentType);
+            const fullPrompt = basePrompt + '\n\nIMPORTANT: Return your response in this EXACT format:\n\nNARRATIVE:\n[Your 2-4 paragraph scene text here]\n\nCHOICE A: [choice text]\nTAGS: [comma-separated personality tags]\nCONSEQUENCES: [comma-separated consequence codes like cautious+1, commendation, rel_laforge_respect+1]\n\nCHOICE B: [choice text]\nTAGS: [comma-separated tags]\nCONSEQUENCES: [comma-separated codes]\n\nCHOICE C: [choice text]\nTAGS: [comma-separated tags]\nCONSEQUENCES: [comma-separated codes]';
+
+            const response = await generateWithClaude(fullPrompt);
+            const scene = parseSceneResponse(response);
+            if (!scene) {
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: 'Failed to parse scene response' }));
+              return;
+            }
+
+            res.end(JSON.stringify({
+              id: `scene-${Date.now()}`,
+              assignmentType,
+              narrative: scene.narrative,
+              choices: scene.choices,
+              generatedAt: Date.now(),
+            }));
+          } catch (e: any) {
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+          }
+        });
+      });
     },
   };
 }

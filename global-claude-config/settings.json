@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "crit-commit": {
+      "command": "node",
+      "args": ["/Users/michaelu/projects/crit-commit/packages/larn/dist/server/mcp-server.js"]
+    }
+  }
+}

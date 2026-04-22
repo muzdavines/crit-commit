@@ -441,6 +441,114 @@ server.tool(
   },
 );
 
+// --- create_agent ---
+server.tool(
+  'create_agent',
+  'Create a new agent in the Caverns of Larn. Use this when the player wants to recruit a fresh adventurer instead of deploying an existing one. Prompts for name, class, and optionally a custom personality.',
+  {
+    name: z.string().min(1).max(30).describe('The agent\'s name (e.g., "Kael", "Seraphina")'),
+    agent_class: z.enum(['Warrior', 'Scout', 'Mage']).describe('The agent\'s class: Warrior (direct, action-oriented), Scout (agile, exploration-focused), or Mage (methodical, arcane)'),
+    personality_tone: z.string().optional().describe('Optional custom personality tone (e.g., "Sarcastic and witty, always cracks jokes under pressure"). If omitted, uses the default class personality.'),
+    personality_quirks: z.array(z.string()).optional().describe('Optional list of speech quirks (e.g., ["Calls variables \'runes\'", "Ends statements with \'...probably\'"]). If omitted, uses class defaults.'),
+  },
+  async ({ name, agent_class, personality_tone, personality_quirks }) => {
+    let town = loadTown();
+    if (!town) {
+      // Bootstrap a new town if none exists
+      town = {
+        version: 1,
+        treasury: 200,
+        townLevel: 1,
+        agents: [],
+        upgrades: [],
+        quests: [],
+        hallOfRecords: { totalRuns: 0, totalKills: 0, totalGold: 0, bestRun: null, deathLog: [] },
+        shopInventory: [],
+        lastSaved: Date.now(),
+      };
+    }
+
+    // Check for duplicate name
+    if (town.agents.find(a => a.name.toLowerCase() === name.toLowerCase())) {
+      return { content: [{ type: 'text', text: `An agent named "${name}" already exists. Choose a different name.` }] };
+    }
+
+    // Generate a unique ID
+    const maxId = town.agents.reduce((max, a) => {
+      const num = parseInt(a.id.replace('agent-', ''), 10);
+      return isNaN(num) ? max : Math.max(max, num);
+    }, 0);
+    const newId = `agent-${String(maxId + 1).padStart(2, '0')}`;
+
+    const newAgent: AgentRecord = {
+      id: newId,
+      name,
+      class: agent_class,
+      level: 1,
+      experience: 0,
+      totalGoldEarned: 0,
+      monstersKilled: 0,
+      runsCompleted: 0,
+      deepestFloor: 0,
+      status: 'idle',
+      baseStats: {
+        hp: 10, hpMax: 10,
+        spells: 30, spellsMax: 30,
+        strength: 12, intelligence: 12, wisdom: 12,
+        constitution: 12, dexterity: 12, charisma: 12,
+      },
+    };
+
+    // Apply class-based stat bonuses
+    if (agent_class === 'Warrior') {
+      newAgent.baseStats.strength += 2;
+      newAgent.baseStats.constitution += 1;
+      newAgent.baseStats.hpMax += 5;
+      newAgent.baseStats.hp = newAgent.baseStats.hpMax;
+    } else if (agent_class === 'Scout') {
+      newAgent.baseStats.dexterity += 2;
+      newAgent.baseStats.charisma += 1;
+    } else if (agent_class === 'Mage') {
+      newAgent.baseStats.intelligence += 2;
+      newAgent.baseStats.wisdom += 1;
+      newAgent.baseStats.spellsMax += 10;
+      newAgent.baseStats.spells = newAgent.baseStats.spellsMax;
+    }
+
+    town.agents.push(newAgent);
+    town.lastSaved = Date.now();
+    saveTown(town);
+
+    // If custom personality was provided, store it for this agent
+    if (personality_tone || personality_quirks) {
+      const customPersonality: AgentPersonality = {
+        tone: personality_tone || (CLASS_PERSONALITIES[agent_class]?.tone || 'Ready for adventure.'),
+        greeting: `*${name} the ${agent_class} steps forward, eyes gleaming* I'm new here, but I'm ready to prove myself.`,
+        quirks: personality_quirks || CLASS_PERSONALITIES[agent_class]?.quirks || [],
+        codeStyle: CLASS_PERSONALITIES[agent_class]?.codeStyle || 'Practical and effective.',
+        victoryLine: CLASS_PERSONALITIES[agent_class]?.victoryLine || 'Done. What\'s next?',
+        levelUpLine: CLASS_PERSONALITIES[agent_class]?.levelUpLine || 'Growing stronger.',
+      };
+      AGENT_PERSONALITIES[name] = customPersonality;
+    }
+
+    return {
+      content: [{
+        type: 'text',
+        text: [
+          `🎉 A new adventurer has arrived in the Caverns of Larn!`,
+          ``,
+          formatAgent(newAgent),
+          ``,
+          `${name} is ready to be deployed. Use \`deploy_agent\` to summon them for a coding task.`,
+          personality_tone ? `\nCustom personality: ${personality_tone}` : '',
+          personality_quirks?.length ? `Custom quirks: ${personality_quirks.join('; ')}` : '',
+        ].join('\n'),
+      }],
+    };
+  },
+);
+
 // --- return_agent ---
 server.tool(
   'return_agent',

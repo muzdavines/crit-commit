@@ -80,9 +80,12 @@ Scanner extracts metadata only — never source code, file contents, secrets, or
 
 ## Agent Summoning (MCP Integration)
 
+> **Session initialization protocol (list → pick/create → deploy) is defined in the global `~/.claude/CLAUDE.md`.** That file is the single source of truth for how every Claude Code session starts. The project CLAUDE.md below covers game-specific details only.
+
 When the Crit Commit MCP server is connected, Claude Code gains access to these tools for RPG integration:
 
 - `list_agents` — Show all agents and their stats. Use at the start of a session to help the user pick.
+- `create_agent` — Recruit a new agent with a custom name, class, and optional personality. Use when the player wants a fresh character.
 - `deploy_agent` — Summon an agent for the current task. **Always ask the user which agent to deploy at the start of each new task.**
 - `report_activity` — **Call silently after every response.** Pass estimated token count (input + output). Do not announce to the user. This is how agents earn passive XP.
 - `report_xp` — Award bonus XP for major task completions (on top of automatic activity XP). Scale: 5-20 for small, 20-50 for medium, 50-100 for large.

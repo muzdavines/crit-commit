@@ -87,7 +87,8 @@ interface SceneQueue {
 type Screen =
   | { id: 'dashboard' }
   | { id: 'assignments' }
-  | { id: 'playing'; sceneIndex: number; revealed: boolean }
+  | { id: 'generating' }
+  | { id: 'playing'; revealed: boolean }
   | { id: 'relationships' }
   | { id: 'mission-log' }
   | { id: 'service-record' };
@@ -114,6 +115,7 @@ let crew: CrewMember | null = null;
 let crewId = '';
 let screen: Screen = { id: 'dashboard' };
 let typewriterAbort: (() => void) | null = null;
+let activeScene: any = null; // Currently playing scene (from API generation)
 
 // ── Helpers ─────────────────────────────────────────
 
@@ -224,6 +226,7 @@ function renderScreen(): void {
   switch (screen.id) {
     case 'dashboard': renderDashboard(el); break;
     case 'assignments': renderAssignments(el); break;
+    case 'generating': renderGenerating(el); break;
     case 'playing': renderPlaying(el); break;
     case 'relationships': renderRelationships(el); break;
     case 'mission-log': renderMissionLog(el); break;
@@ -297,38 +300,94 @@ function renderDashboard(el: HTMLElement): void {
 
 // ── Assignments ─────────────────────────────────────
 
+const ASSIGNMENT_KEYS: Record<string, string> = {
+  'd': 'DUTY', 'r': 'SHIP_CRISIS', 'a': 'AWAY_MISSION',
+  'p': 'DIPLOMATIC', 's': 'SPACE_BATTLE', 'h': 'HOLODECK',
+};
+
+const ASSIGNMENT_LABELS: Record<string, string> = {
+  DUTY: 'Duty Assignment', SHIP_CRISIS: 'Ship Crisis', AWAY_MISSION: 'Away Mission',
+  DIPLOMATIC: 'Diplomatic Event', SPACE_BATTLE: 'Space Battle', HOLODECK: 'Holodeck Training',
+};
+
 function renderAssignments(el: HTMLElement): void {
   if (!crew) return;
 
-  const costs = Object.entries(ASSIGNMENT_COSTS).map(([type, cost]) => {
+  const rows = Object.entries(ASSIGNMENT_COSTS).map(([type, cost]) => {
     const canAfford = crew!.dutyCredits >= cost;
     const color = canAfford ? 'var(--gold)' : '#555';
-    return `<div style="display:flex;justify-content:space-between;padding:4px 0;border-bottom:1px solid #111">
-      <span style="color:${color}">${esc(type.replace(/_/g, ' '))}</span>
-      <span class="mono" style="color:${color}">${cost} DC</span>
+    const key = Object.entries(ASSIGNMENT_KEYS).find(([, v]) => v === type)?.[0]?.toUpperCase() ?? '?';
+    const label = ASSIGNMENT_LABELS[type] ?? type;
+    return `<div style="display:flex;justify-content:space-between;align-items:center;padding:6px 0;border-bottom:1px solid #111">
+      <span>
+        <span class="key-hint" style="color:${canAfford ? 'var(--amber)' : '#555'}">[${key}]</span>
+        <span style="color:${color};margin-left:8px">${esc(label)}</span>
+      </span>
+      <span class="mono" style="color:${color}">${cost} DC${canAfford ? '' : ' (need ' + (cost - crew!.dutyCredits) + ' more)'}</span>
     </div>`;
   }).join('');
-
-  const queueCount = sceneQueue.scenes.length;
 
   el.innerHTML = `
     <div class="panel blue">
       <div class="panel-head">Available Assignments</div>
       <div class="panel-body">
-        ${costs}
-        <div style="margin-top:12px;padding:8px;border:1px solid #333;border-radius:8px">
-          <div class="detail-label">Queued Scenes</div>
-          <div class="detail-value mono" style="font-size:18px;color:var(--amber)">${queueCount}</div>
-          ${queueCount > 0
-            ? '<div class="key-hint" style="margin-top:6px;font-size:14px">[P] Play Next Scene</div>'
-            : '<div class="empty" style="font-size:12px">No scenes queued. Earn duty credits by coding to generate scenes.</div>'}
-        </div>
-        <div style="margin-top:8px;font-size:12px;color:#666">
+        ${rows}
+        <div style="margin-top:12px;font-size:12px;color:#666">
           Your credits: <span class="mono" style="color:var(--amber)">${crew.dutyCredits} DC</span>
+        </div>
+        <div style="margin-top:8px;font-size:13px;color:var(--ltblue)">
+          Press a key to generate and play an assignment. Scene generation takes 30-60 seconds.
         </div>
       </div>
     </div>
   `;
+}
+
+function renderGenerating(el: HTMLElement): void {
+  el.innerHTML = `
+    <div class="panel orange">
+      <div class="panel-head">Incoming Transmission</div>
+      <div class="panel-body loading-panel">
+        <div style="font-size:20px;margin-bottom:12px">Generating Assignment...</div>
+        <div style="color:var(--ltblue)">Incoming transmission from Starfleet Command</div>
+        <div class="loading-bar"><div class="loading-bar-fill"></div></div>
+        <div style="margin-top:12px;font-size:12px;color:#666">This may take 30-60 seconds</div>
+      </div>
+    </div>
+  `;
+}
+
+async function generateAndPlayScene(type: string): Promise<void> {
+  if (!crew) return;
+  const cost = (ASSIGNMENT_COSTS as any)[type];
+  if (cost === undefined || crew.dutyCredits < cost) return;
+
+  // Deduct credits
+  crew.dutyCredits -= cost;
+  await saveCrewData();
+
+  // Show loading
+  screen = { id: 'generating' };
+  renderAll();
+
+  try {
+    const res = await fetch(API + '/api/generate-scene', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ assignmentType: type, crewId }),
+    });
+    if (!res.ok) throw new Error('Generation failed');
+    activeScene = await res.json();
+    screen = { id: 'playing', revealed: false };
+    renderAll();
+  } catch (e) {
+    // Refund credits on failure
+    crew.dutyCredits += cost;
+    await saveCrewData();
+    screen = { id: 'assignments' };
+    renderAll();
+    alert('Failed to generate scene. Is Claude CLI available?');
+  }
 }
 
 // ── Playing (typewriter + choices) ──────────────────
@@ -356,17 +415,16 @@ async function typewrite(element: HTMLElement, text: string, speed = 30): Promis
   });
 }
 
-async function startPlaying(sceneIndex: number): Promise<void> {
-  const scene = sceneQueue.scenes[sceneIndex];
-  if (!scene || !crew) return;
+async function startPlaying(): Promise<void> {
+  if (!activeScene || !crew) return;
 
-  screen = { id: 'playing', sceneIndex, revealed: false };
+  screen = { id: 'playing', revealed: false };
   renderFooter();
 
   const el = document.getElementById('main-content')!;
   el.innerHTML = `
     <div class="panel">
-      <div class="panel-head">${esc(scene.assignmentType.replace(/_/g, ' '))} — ${scene.creditCost} DC</div>
+      <div class="panel-head">${esc((activeScene.assignmentType || '').replace(/_/g, ' '))}</div>
       <div class="panel-body">
         <div class="typewriter-text" id="narrative-text"></div>
         <div class="choices" id="choices-area" style="display:none"></div>
@@ -375,26 +433,25 @@ async function startPlaying(sceneIndex: number): Promise<void> {
   `;
 
   const textEl = document.getElementById('narrative-text')!;
-  await typewrite(textEl, scene.narrative);
+  await typewrite(textEl, activeScene.narrative);
 
   // Reveal choices
-  screen = { id: 'playing', sceneIndex, revealed: true };
+  screen = { id: 'playing', revealed: true };
   renderFooter();
 
   const choicesEl = document.getElementById('choices-area')!;
   choicesEl.style.display = 'flex';
   const keys = ['A', 'B', 'C'];
-  choicesEl.innerHTML = scene.choices.map((c, i) => `
+  choicesEl.innerHTML = activeScene.choices.map((c: any, i: number) => `
     <div class="choice-btn" data-choice="${i}">
       <span class="choice-key">[${keys[i]}]</span> ${esc(c.text)}
     </div>
   `).join('');
 
-  // Click handlers
   choicesEl.querySelectorAll('.choice-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
       const idx = parseInt((btn as HTMLElement).dataset.choice!);
-      makeChoice(sceneIndex, idx);
+      makeChoice(idx);
     });
   });
 }
@@ -475,23 +532,21 @@ function applyConsequences(crew: CrewMember, consequences: string[]): string[] {
   return summary;
 }
 
-async function makeChoice(sceneIndex: number, choiceIndex: number): Promise<void> {
-  const scene = sceneQueue.scenes[sceneIndex];
-  if (!scene || !crew || !narrativeData) return;
+async function makeChoice(choiceIndex: number): Promise<void> {
+  if (!activeScene || !crew || !narrativeData) return;
 
-  const choice = scene.choices[choiceIndex];
+  const choice = activeScene.choices[choiceIndex];
   if (!choice) return;
 
   // Apply consequences
   const summary = applyConsequences(crew, choice.consequences);
 
-  // Deduct credits
-  crew.dutyCredits = Math.max(0, crew.dutyCredits - scene.creditCost);
+  // Credits already deducted when generation started
   crew.assignmentsCompleted++;
 
   // Record completed assignment
   narrativeData.completedAssignments.push({
-    type: scene.assignmentType,
+    type: activeScene.assignmentType,
     choiceMade: choice.text,
     tags: choice.tags,
     consequences: choice.consequences,
@@ -504,11 +559,11 @@ async function makeChoice(sceneIndex: number, choiceIndex: number): Promise<void
     narrativeData.recentChoiceTags = narrativeData.recentChoiceTags.slice(-20);
   }
 
-  // Remove scene from queue
-  sceneQueue.scenes.splice(sceneIndex, 1);
+  // Clear active scene
+  activeScene = null;
 
   // Save all state
-  await Promise.all([saveCrewData(), saveNarrativeData(), saveSceneQueue()]);
+  await Promise.all([saveCrewData(), saveNarrativeData()]);
 
   // Show consequence summary
   const el = document.getElementById('main-content')!;
@@ -523,7 +578,7 @@ async function makeChoice(sceneIndex: number, choiceIndex: number): Promise<void
           ? summary.map(s => `<div class="consequence">${esc(s)}</div>`).join('')
           : '<div class="empty">No immediate effects</div>'}
         <div style="margin-top:12px;font-size:12px;color:#666">
-          Cost: ${scene.creditCost} DC — Remaining: ${crew.dutyCredits} DC
+          Remaining credits: ${crew.dutyCredits} DC
         </div>
       </div>
     </div>
@@ -624,13 +679,16 @@ function renderServiceRecord(el: HTMLElement): void {
 function handleKey(e: KeyboardEvent): void {
   const key = e.key.toLowerCase();
 
+  // Block input during generation
+  if (screen.id === 'generating') return;
+
   // In playing screen, choices are handled differently
   if (screen.id === 'playing') {
-    const s = screen as { id: 'playing'; sceneIndex: number; revealed: boolean };
+    const s = screen as { id: 'playing'; revealed: boolean };
     if (s.revealed) {
-      if (key === 'a') { makeChoice(s.sceneIndex, 0); return; }
-      if (key === 'b') { makeChoice(s.sceneIndex, 1); return; }
-      if (key === 'c') { makeChoice(s.sceneIndex, 2); return; }
+      if (key === 'a') { makeChoice(0); return; }
+      if (key === 'b') { makeChoice(1); return; }
+      if (key === 'c') { makeChoice(2); return; }
     }
     // Skip typewriter is handled by the typewrite function's own listener
     return;
@@ -648,10 +706,12 @@ function handleKey(e: KeyboardEvent): void {
     return;
   }
 
-  // In assignments screen, P to play
-  if (key === 'p' && screen.id === 'assignments') {
-    if (sceneQueue.scenes.length > 0) {
-      startPlaying(0);
+  // In assignments screen, type keys to generate scenes
+  if (screen.id === 'assignments' && ASSIGNMENT_KEYS[key]) {
+    const type = ASSIGNMENT_KEYS[key];
+    const cost = (ASSIGNMENT_COSTS as any)[type];
+    if (crew && cost !== undefined && crew.dutyCredits >= cost) {
+      generateAndPlayScene(type);
     }
     return;
   }

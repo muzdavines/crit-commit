@@ -141,3 +141,20 @@ body {
   padding: 4px 8px; margin: 2px 0; font-size: 13px;
   border-left: 3px solid var(--amber); color: var(--ltblue);
 }
+
+/* -- Loading Indicator -- */
+.loading-panel {
+  text-align: center; padding: 40px; color: var(--amber);
+  font-family: 'Courier New', monospace; font-size: 16px;
+}
+.loading-bar {
+  width: 200px; height: 4px; background: #333; margin: 20px auto; border-radius: 2px; overflow: hidden;
+}
+.loading-bar-fill {
+  height: 100%; background: var(--amber); width: 40%;
+  animation: loading-sweep 2s ease-in-out infinite;
+}
+@keyframes loading-sweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(350%); }
+}
