@@ -2,6 +2,15 @@ import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HE
 import { getNPCsForDepartment } from './npc-database.js';
 import { buildSeasonContext } from './season-engine.js';
 
+/** Pronouns for a crew member. Falls back to male if gender unset (legacy data). */
+export function pronounsFor(crew: CrewMember): { subject: string; object: string; possessive: string; possessiveAdj: string; reflexive: string; genderLabel: string } {
+  const g = (crew as any).gender ?? 'male';
+  if (g === 'female') {
+    return { subject: 'she', object: 'her', possessive: 'hers', possessiveAdj: 'her', reflexive: 'herself', genderLabel: 'female (she/her)' };
+  }
+  return { subject: 'he', object: 'him', possessive: 'his', possessiveAdj: 'his', reflexive: 'himself', genderLabel: 'male (he/him)' };
+}
+
 export function buildDutyAssignmentPrompt(crew: CrewMember, narrative: NarrativeState): string {
   const recentTags = (narrative.recentChoiceTags ?? []).slice(-10);
   const personality = recentTags.length > 0
@@ -19,6 +28,7 @@ You are the game master for a Star Trek TNG RPG. Generate a short duty assignmen
 
 ### Character
 - Name: ${crew.name}
+- Gender: ${pronounsFor(crew).genderLabel} — USE THESE PRONOUNS CONSISTENTLY
 - Rank: ${crew.rank}
 - Department: ${crew.department}
 - Reports to: ${DEPARTMENT_HEADS[crew.department]}
@@ -299,6 +309,7 @@ function buildCommonSections(crew: CrewMember, narrative: NarrativeState): { cha
 
   const charSection = `### Character
 - Name: ${crew.name}
+- Gender: ${pronounsFor(crew).genderLabel} — USE THESE PRONOUNS CONSISTENTLY
 - Rank: ${crew.rank}
 - Department: ${crew.department}
 - Reports to: ${DEPARTMENT_HEADS[crew.department]}
@@ -398,6 +409,7 @@ You are the game master for a Star Trek TNG RPG. Generate beat ${beatNumber} of 
 
 ### Character
 - Name: ${crew.name}
+- Gender: ${pronounsFor(crew).genderLabel} — USE THESE PRONOUNS CONSISTENTLY
 - Rank: ${crew.rank}
 - Department: ${crew.department}
 - Reports to: ${deptHead}
@@ -443,9 +455,10 @@ export function buildResolutionPrompt(
     `BEAT ${i + 1}: ${b.narrative.replace(/\n+/g, ' ').slice(0, 300)}...\n  CHOSE: ${b.choiceText}`
   ).join('\n\n');
 
+  const pn = pronounsFor(crew);
   return `You are writing the closing scene of a Star Trek TNG episode. This is prose fiction — write it as the last 2-3 paragraphs of a short story.
 
-The officer is ${crew.rank} ${crew.name} of ${crew.department}, reporting to ${deptHead}. They just completed a 3-beat scenario:
+The officer is ${crew.rank} ${crew.name} of ${crew.department}, reporting to ${deptHead}. ${crew.name} is ${pn.genderLabel} — use ${pn.subject}/${pn.object}/${pn.possessiveAdj} pronouns consistently. They just completed a 3-beat scenario:
 
 ${beatsRecap}
 

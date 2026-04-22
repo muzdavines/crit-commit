@@ -24,6 +24,7 @@ import {
   Department,
   Rank,
   CrewStatus,
+  Gender,
   AssignmentType,
   CompletedAssignment,
   createCrewMember,
@@ -228,17 +229,25 @@ server.tool(
 // @ts-expect-error — MCP SDK type inference hits TS2589 with complex schema combinations
 server.tool(
   'create_crewmember',
-  'Recruit a new crewmember to the Enterprise. Choose a name, department, and optional background. The name cannot match any known Star Trek character.',
+  'Recruit a new crewmember to the Enterprise. Choose a name, department, gender, and optional background. The name cannot match any known Star Trek character.',
   {
     name: z.string().min(1).max(40).describe('The crewmember\'s name (must not match any canon Star Trek character)'),
     department: z.string().describe('Department assignment: Engineering, Security, Science, Medical, Operations, or Flight Control'),
+    gender: z.string().describe('Gender: male or female'),
     background: z.string().optional().describe('Optional background or personality note (e.g., "Former freighter pilot, dry sense of humor")'),
   },
-  async ({ name, department, background }) => {
+  async ({ name, department, gender, background }) => {
     // Validate department
     const validDepts: string[] = Object.values(Department);
     if (!validDepts.includes(department)) {
       return { content: [{ type: 'text', text: `Invalid department "${department}". Choose from: ${validDepts.join(', ')}` }] };
+    }
+
+    // Validate gender
+    const validGenders: string[] = Object.values(Gender);
+    const normalizedGender = gender.toLowerCase();
+    if (!validGenders.includes(normalizedGender)) {
+      return { content: [{ type: 'text', text: `Invalid gender "${gender}". Choose from: ${validGenders.join(', ')}` }] };
     }
 
     // Validate name against canon characters
@@ -262,7 +271,7 @@ server.tool(
     const newId = `crew-${String(maxId + 1).padStart(2, '0')}`;
 
     const dept = department as Department;
-    const member = createCrewMember(newId, name.trim(), dept, background);
+    const member = createCrewMember(newId, name.trim(), dept, background, normalizedGender as Gender);
     roster.crew.push(member);
     saveRoster(roster);
 

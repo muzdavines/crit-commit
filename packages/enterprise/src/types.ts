@@ -37,9 +37,15 @@ export interface DepartmentSkills {
   [skillName: string]: number;
 }
 
+export enum Gender {
+  MALE = 'male',
+  FEMALE = 'female',
+}
+
 export interface CrewMember {
   id: string;
   name: string;
+  gender: Gender;
   department: Department;
   rank: Rank;
   status: CrewStatus;
@@ -102,6 +108,7 @@ export function createCrewMember(
   name: string,
   department: Department,
   background?: string,
+  gender: Gender = Gender.MALE,
 ): CrewMember {
   const skills: DepartmentSkills = {};
   for (const skill of DEPARTMENT_SKILLS[department]) {
@@ -111,6 +118,7 @@ export function createCrewMember(
   return {
     id,
     name,
+    gender,
     department,
     rank: Rank.ENSIGN,
     status: CrewStatus.OFF_DUTY,
