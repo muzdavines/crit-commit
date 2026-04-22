@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>USS Enterprise NCC-1701-D</title>
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+
+<!-- Header -->
+<div class="header">
+  <div class="header-cap"></div>
+  <div class="header-bar">
+    <h1>USS ENTERPRISE NCC-1701-D</h1>
+    <span class="stardate mono" id="stardate">STARDATE —</span>
+  </div>
+  <div class="header-end"></div>
+</div>
+
+<div class="grid">
+  <!-- Left: Crew Panel -->
+  <div>
+    <div class="panel">
+      <div class="panel-head">Crew Roster — Press [1-9] to Select</div>
+      <div class="panel-body" id="crew-list">
+        <div class="empty">NO CREW DATA</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right column -->
+  <div class="right-col">
+    <div class="panel orange">
+      <div class="panel-head">Selected Crew</div>
+      <div class="panel-body" id="detail-body">
+        <div class="empty">SELECT A CREW MEMBER</div>
+      </div>
+    </div>
+
+    <div class="panel purple">
+      <div class="panel-head">Season Arc</div>
+      <div class="panel-body" id="season-body">
+        <div class="empty">NO SEASON DATA</div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="footer-bar">
+  <span class="key-hint">[1-9] Select Crew</span>
+  <span class="key-hint">[N] New Crew</span>
+  <span class="key-hint">[S] Season</span>
+</div>
+
+<script type="module" src="main.ts"></script>
+</body>
+</html>

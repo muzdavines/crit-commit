@@ -106,3 +106,38 @@ body {
 }
 .ep-dot.done { background: var(--purple); }
 .ep-dot.current { background: var(--amber); border-color: var(--amber); }
+
+/* -- Footer Bar -- */
+.footer-bar {
+  display: flex; gap: 20px; justify-content: center;
+  padding: 10px; margin-top: 12px;
+  border-top: 2px solid #333;
+}
+.key-hint {
+  color: var(--ltblue); font-family: 'Courier New', monospace;
+  font-size: 13px; letter-spacing: 1px;
+}
+
+/* -- Typewriter -- */
+.typewriter-text {
+  font-family: 'Courier New', monospace;
+  font-size: 15px; line-height: 1.6;
+  color: var(--ltblue); white-space: pre-wrap;
+  min-height: 200px; padding: 16px;
+}
+
+/* -- Choice Buttons -- */
+.choices { display: flex; flex-direction: column; gap: 8px; margin-top: 16px; }
+.choice-btn {
+  background: #111; border: 2px solid var(--gold); border-radius: 8px;
+  padding: 10px 16px; color: var(--gold); font-family: 'Courier New', monospace;
+  font-size: 14px; cursor: pointer; text-align: left;
+}
+.choice-btn:hover { background: #1c1600; }
+.choice-key { color: var(--amber); font-weight: bold; margin-right: 8px; }
+
+/* -- Consequence Summary -- */
+.consequence {
+  padding: 4px 8px; margin: 2px 0; font-size: 13px;
+  border-left: 3px solid var(--amber); color: var(--ltblue);
+}

@@ -1,0 +1,46 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>USS Enterprise — On Duty</title>
+<link rel="stylesheet" href="shared.css">
+</head>
+<body>
+
+<div class="header">
+  <div class="header-cap"></div>
+  <div class="header-bar">
+    <h1 id="crew-header">USS ENTERPRISE NCC-1701-D</h1>
+    <span class="stardate mono" id="stardate">STARDATE —</span>
+  </div>
+  <div class="header-end"></div>
+</div>
+
+<div class="grid">
+  <!-- Left sidebar: crew stats (always visible) -->
+  <div id="sidebar">
+    <div class="panel">
+      <div class="panel-head">Officer Status</div>
+      <div class="panel-body" id="sidebar-body">
+        <div class="empty">LOADING...</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right: main content area -->
+  <div id="main-content" class="right-col"></div>
+</div>
+
+<div class="footer-bar" id="footer">
+  <span class="key-hint">[1] Dashboard</span>
+  <span class="key-hint">[2] Assignments</span>
+  <span class="key-hint">[3] Relationships</span>
+  <span class="key-hint">[4] Mission Log</span>
+  <span class="key-hint">[5] Service Record</span>
+  <span class="key-hint">[B] Back</span>
+</div>
+
+<script type="module" src="game.ts"></script>
+</body>
+</html>
