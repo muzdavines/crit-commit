@@ -442,11 +442,10 @@ function startBackgroundGeneration(type: string): void {
   pendingSceneReady = null;
   pendingSceneError = '';
 
-  // Re-render assignments if we're on that screen
-  if (screen.id === 'assignments') renderAll();
   console.log('[startBackgroundGeneration] fetching beat 1 for', type);
 
-  // Fetch beat 1 (no previous beats)
+  // Start the fetch and assign to pendingScene BEFORE re-rendering,
+  // so renderAssignments sees pendingScene=truthy and shows the loading state
   pendingScene = fetch(API + '/api/generate-beat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
@@ -466,6 +465,9 @@ function startBackgroundGeneration(type: string): void {
       pendingScene = null;
       if (screen.id === 'assignments') renderAll();
     });
+
+  // Re-render now that pendingScene is assigned (truthy Promise) so the UI shows loading state
+  if (screen.id === 'assignments') renderAll();
 }
 
 /** Play the ready scenario — deduct credits and start beat 1 */
