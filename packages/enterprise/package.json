@@ -8,9 +8,10 @@
     "enterprise-mcp": "dist/server/mcp-server.js"
   },
   "scripts": {
-    "build": "tsc -b",
+    "build": "tsc -b && cp src/web/lcars.html dist/web/lcars.html",
     "test": "vitest run",
-    "mcp": "node dist/server/mcp-server.js"
+    "mcp": "node dist/server/mcp-server.js",
+    "serve-ui": "node dist/web/ui-server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
