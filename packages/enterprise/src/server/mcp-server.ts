@@ -33,7 +33,7 @@ import {
 } from '../types.js';
 import { RANK_THRESHOLDS, ASSIGNMENT_COSTS, RANK_COST_MULTIPLIER } from '../constants.js';
 import { loadNarrativeState, saveNarrativeState, applyConsequences } from './narrative-state.js';
-import { buildDutyAssignmentPrompt } from './scene-prompts.js';
+import { buildAssignmentPrompt } from './scene-prompts.js';
 import { getNPCsForDepartment } from './npc-database.js';
 import {
   readCrewFile,
@@ -570,10 +570,6 @@ server.tool(
 
     const aType = assignment_type as AssignmentType;
 
-    if (aType !== AssignmentType.DUTY) {
-      return { content: [{ type: 'text', text: `${aType} assignments are not yet available. Only DUTY assignments are currently active.` }] };
-    }
-
     const roster = loadRoster();
     const member = roster.crew.find(c => c.id === dep.crewId);
     if (!member) {
@@ -608,7 +604,7 @@ server.tool(
     saveRoster(roster);
 
     // Build scene prompt
-    const promptContext = buildDutyAssignmentPrompt(member, narrative);
+    const promptContext = buildAssignmentPrompt(member, narrative, aType);
 
     // Save active scene
     narrative.activeScene = {

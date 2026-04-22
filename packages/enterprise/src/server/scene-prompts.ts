@@ -1,4 +1,4 @@
-import { CrewMember, NarrativeState, Relationship, DEPARTMENT_HEADS } from '../types.js';
+import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HEADS } from '../types.js';
 import { getNPCsForDepartment } from './npc-database.js';
 
 export function buildDutyAssignmentPrompt(crew: CrewMember, narrative: NarrativeState): string {
@@ -55,6 +55,267 @@ The choices should reflect different personality approaches:
 - Canon characters (${DEPARTMENT_HEADS[crew.department]}, Guinan, etc.) must behave in-character
 - Never reference the player's real code, files, or project
 - Keep it under 200 words total (this is a quick scene, not an episode)`;
+}
+
+// ── Department-specific role descriptions ────────────────────────────
+
+const CRISIS_ROLES: Record<string, string> = {
+  Engineering: 'system failures, repairs under pressure — reroute power, patch hull breaches, stabilize the warp core',
+  Security: 'intruder alerts, damage control — secure critical areas, coordinate defense teams',
+  Science: 'analyze the anomaly threatening the ship — interpret sensor data, find a scientific solution',
+  Medical: 'mass casualty triage — prioritize patients, improvise with limited supplies',
+  Operations: 'coordinate response across departments — manage resource allocation under pressure',
+  'Flight Control': 'evasive maneuvers, navigate hazards — keep the ship in one piece',
+};
+
+const BATTLE_ROLES: Record<string, string> = {
+  Engineering: 'The ship shudders as a conduit blows. You must choose which system to prioritize — weapons, shields, or propulsion.',
+  Security: 'Boarders have been detected on Deck 12. Your team is closest. Arm up and intercept.',
+  Science: 'Sensor data shows a weakness in the enemy\'s shields, but you need more time to confirm the readings.',
+  Medical: 'Wounded are flooding into sickbay. You must triage — who gets treated first?',
+  Operations: 'Power allocation is critical. Route reserves to weapons, shields, or engines?',
+  'Flight Control': 'The helm is yours. Attack pattern or evasive maneuvers? The captain is waiting for your call.',
+};
+
+// ── Ship Crisis ──────────────────────────────────────────────────────
+
+export function buildShipCrisisPrompt(crew: CrewMember, narrative: NarrativeState): string {
+  const { charSection, contextSection } = buildCommonSections(crew, narrative);
+  const role = CRISIS_ROLES[crew.department] ?? 'respond to the crisis as your department requires';
+
+  return `## SHIP CRISIS — SCENE GENERATION
+
+You are the game master for a Star Trek TNG RPG. Generate a ship crisis scene for this crewmember.
+
+${charSection}
+
+${contextSection}
+
+### Available NPCs for this scene
+${buildNPCSection(crew.department)}
+Guinan is always available in Ten Forward for personal moments.
+
+### Instructions
+Something has gone wrong aboard the Enterprise. Generate a SHORT, urgent crisis scene (2-4 paragraphs) with real time pressure.
+
+This crewmember's role in the crisis: ${role}
+
+The stakes are higher than a routine duty assignment. Consequences should reflect that — strong performance could earn a commendation, mistakes could earn a reprimand.
+
+${rankContext(crew)}
+
+**You MUST end with exactly 3 choices in this exact format:**
+
+CHOICE A: [cautious/by-the-book approach]
+CHOICE B: [bold/risky approach]
+CHOICE C: [involves another department or creative cross-team solution]
+
+### Tone Rules
+- Stay within TNG's tone (no graphic violence, PG-rated)
+- Canon characters (${DEPARTMENT_HEADS[crew.department]}, Guinan, etc.) must behave in-character
+- Never reference the player's real code, files, or project
+- Keep it under 250 words total — urgent and punchy`;
+}
+
+// ── Away Mission ─────────────────────────────────────────────────────
+
+export function buildAwayMissionPrompt(crew: CrewMember, narrative: NarrativeState): string {
+  const { charSection, contextSection } = buildCommonSections(crew, narrative);
+
+  return `## AWAY MISSION — SCENE GENERATION
+
+You are the game master for a Star Trek TNG RPG. Generate an away mission scene for this crewmember.
+
+${charSection}
+
+${contextSection}
+
+### Available NPCs for this scene
+${buildNPCSection(crew.department)}
+
+### Instructions
+The away team has beamed down to a planet, station, or derelict vessel. This is the highest-stakes assignment type. Generate a scene (2-4 paragraphs) describing:
+1. The away team arriving and immediate surroundings
+2. The situation they face
+3. An immediate decision point
+
+${rankContext(crew)}
+
+**Combat note:** If combat occurs, note whether the character uses stun or kill — this has moral consequences.
+
+**You MUST end with exactly 3 choices in this exact format:**
+
+CHOICE A: [Cautious approach — scan first, take cover, gather intel]
+CHOICE B: [Direct approach — engage, push forward, take action]
+CHOICE C: [Creative approach — use environment, diplomacy, or an alternative solution]
+
+### Tone Rules
+- Stay within TNG's tone (no graphic violence, PG-rated)
+- Canon characters must behave in-character
+- Never reference the player's real code, files, or project
+- Keep it under 250 words total`;
+}
+
+// ── Diplomatic ───────────────────────────────────────────────────────
+
+export function buildDiplomaticPrompt(crew: CrewMember, narrative: NarrativeState): string {
+  const { charSection, contextSection } = buildCommonSections(crew, narrative);
+
+  return `## DIPLOMATIC EVENT — SCENE GENERATION
+
+You are the game master for a Star Trek TNG RPG. Generate a diplomatic/social event scene for this crewmember.
+
+${charSection}
+
+${contextSection}
+
+### Available NPCs for this scene
+${buildNPCSection(crew.department)}
+Guinan is always available in Ten Forward for personal moments.
+
+### Instructions
+Generate a SHORT social or diplomatic scene (2-4 paragraphs). This could be a reception, negotiation, first-contact support, or a formal event aboard the Enterprise. Pure dialogue — no combat.
+
+${rankContext(crew)}
+
+**You MUST end with exactly 3 choices in this exact format:**
+
+CHOICE A: [diplomatic/formal option — protocol, tact, careful words]
+CHOICE B: [bold/direct option — speak plainly, take a stand]
+CHOICE C: [observant/listen option — watch, gather information, read the room]
+
+### Tone Rules
+- Stay within TNG's tone (no graphic violence, PG-rated)
+- Canon characters (${DEPARTMENT_HEADS[crew.department]}, Guinan, etc.) must behave in-character
+- Never reference the player's real code, files, or project
+- Keep it under 200 words total`;
+}
+
+// ── Space Battle ─────────────────────────────────────────────────────
+
+export function buildSpaceBattlePrompt(crew: CrewMember, narrative: NarrativeState): string {
+  const { charSection, contextSection } = buildCommonSections(crew, narrative);
+  const role = BATTLE_ROLES[crew.department] ?? 'The ship is under attack. Your department needs you at your station.';
+
+  return `## SPACE BATTLE — SCENE GENERATION
+
+You are the game master for a Star Trek TNG RPG. Generate a space battle scene for this crewmember.
+
+${charSection}
+
+${contextSection}
+
+### Available NPCs for this scene
+${buildNPCSection(crew.department)}
+
+### Instructions
+The Enterprise is in combat. This is rare and high-drama. Generate a SHORT, intense scene (2-4 paragraphs).
+
+The crewmember's station-specific situation: ${role}
+
+${rankContext(crew)}
+
+**You MUST end with exactly 3 choices in this exact format:**
+
+CHOICE A: [defensive/cautious tactical option]
+CHOICE B: [aggressive/bold tactical option]
+CHOICE C: [unconventional/creative tactical option]
+
+### Tone Rules
+- Stay within TNG's tone (no graphic violence, PG-rated)
+- Canon characters must behave in-character
+- Never reference the player's real code, files, or project
+- Keep it under 250 words total — tense and dramatic`;
+}
+
+// ── Holodeck ─────────────────────────────────────────────────────────
+
+export function buildHolodeckPrompt(crew: CrewMember, narrative: NarrativeState): string {
+  const { charSection, contextSection } = buildCommonSections(crew, narrative);
+
+  return `## HOLODECK — SCENE GENERATION
+
+You are the game master for a Star Trek TNG RPG. Generate a holodeck scene for this crewmember.
+
+${charSection}
+
+${contextSection}
+
+### Available NPCs for this scene
+${buildNPCSection(crew.department)}
+Guinan is always available in Ten Forward for personal moments.
+
+### Instructions
+Generate a SHORT holodeck scene (2-4 paragraphs). This is either a training exercise or recreation. Lower stakes, lighter tone — but you MAY include a holodeck malfunction twist if it fits.
+
+Possible settings: combat training simulation, historical scenario, mystery program, team-building exercise, personal relaxation program gone awry.
+
+${rankContext(crew)}
+
+**You MUST end with exactly 3 choices in this exact format:**
+
+CHOICE A: [play it safe / follow the program]
+CHOICE B: [push the limits / improvise]
+CHOICE C: [something unexpected / break from the scenario]
+
+### Tone Rules
+- Stay within TNG's tone (no graphic violence, PG-rated)
+- Canon characters must behave in-character
+- Never reference the player's real code, files, or project
+- Keep it under 200 words total — fun and engaging`;
+}
+
+// ── Dispatcher ───────────────────────────────────────────────────────
+
+export function buildAssignmentPrompt(crew: CrewMember, narrative: NarrativeState, type: AssignmentType): string {
+  switch (type) {
+    case AssignmentType.DUTY: return buildDutyAssignmentPrompt(crew, narrative);
+    case AssignmentType.SHIP_CRISIS: return buildShipCrisisPrompt(crew, narrative);
+    case AssignmentType.AWAY_MISSION: return buildAwayMissionPrompt(crew, narrative);
+    case AssignmentType.DIPLOMATIC: return buildDiplomaticPrompt(crew, narrative);
+    case AssignmentType.SPACE_BATTLE: return buildSpaceBattlePrompt(crew, narrative);
+    case AssignmentType.HOLODECK: return buildHolodeckPrompt(crew, narrative);
+  }
+}
+
+// ── Shared helpers ───────────────────────────────────────────────────
+
+function buildCommonSections(crew: CrewMember, narrative: NarrativeState): { charSection: string; contextSection: string } {
+  const recentTags = narrative.recentChoiceTags.slice(-10);
+  const personality = recentTags.length > 0
+    ? `Recent behavioral tendencies: ${recentTags.join(', ')}`
+    : 'No established behavioral pattern yet (new officer).';
+
+  const recentLog = narrative.stardateLog.slice(-3);
+  const logContext = recentLog.length > 0
+    ? `Recent duty log:\n${recentLog.map(e => `  - ${e}`).join('\n')}`
+    : 'No prior duty log entries.';
+
+  const charSection = `### Character
+- Name: ${crew.name}
+- Rank: ${crew.rank}
+- Department: ${crew.department}
+- Reports to: ${DEPARTMENT_HEADS[crew.department]}
+- Background: ${crew.background || 'Standard Starfleet Academy graduate.'}
+- ${personality}`;
+
+  const contextSection = `### Context
+${logContext}
+Assignments completed: ${crew.assignmentsCompleted}
+Evaluation score: ${crew.evaluationScore}/100
+
+### Relationships
+${buildRelationshipSection(crew.relationships)}`;
+
+  return { charSection, contextSection };
+}
+
+function rankContext(crew: CrewMember): string {
+  switch (crew.rank) {
+    case 'Ensign': return 'Rank context: As an Ensign, this officer assists and follows orders. They are proving themselves.';
+    case 'Lt. Junior Grade': return 'Rank context: As a Lt. JG, this officer participates actively and may take limited initiative.';
+    default: return 'Rank context: As a senior officer, this crewmember leads and makes key decisions.';
+  }
 }
 
 function buildRelationshipSection(relationships: Relationship[]): string {
