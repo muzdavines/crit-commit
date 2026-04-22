@@ -58,6 +58,7 @@ export interface CrewMember {
   evaluationScore: number;
   commendations: number;
   reprimands: number;
+  relationships: Relationship[];
   assignmentsCompleted: number;
   shiftsCompleted: number;
   createdAt: string;
@@ -128,6 +129,7 @@ export function createCrewMember(
     evaluationScore: 50,
     commendations: 0,
     reprimands: 0,
+    relationships: [],
     assignmentsCompleted: 0,
     shiftsCompleted: 0,
     createdAt: new Date().toISOString(),
@@ -175,6 +177,17 @@ export interface NarrativeState {
   recentChoiceTags: string[];
   stardateLog: string[];
   lastSaved: number;
+}
+
+// ── Relationship Types ───────────────────────────────
+
+export interface Relationship {
+  npcId: string;
+  npcName: string;
+  respect: number;
+  trust: number;
+  friendship: number;
+  lastInteraction: string;
 }
 
 export function createDefaultNarrativeState(): NarrativeState {
