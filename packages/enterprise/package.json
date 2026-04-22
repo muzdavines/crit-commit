@@ -1,0 +1,22 @@
+{
+  "name": "@crit-commit/enterprise",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "bin": {
+    "enterprise-mcp": "dist/server/mcp-server.js"
+  },
+  "scripts": {
+    "build": "tsc -b",
+    "test": "vitest run",
+    "mcp": "node dist/server/mcp-server.js"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.29.0",
+    "zod": "^3.22.0"
+  },
+  "devDependencies": {
+    "vitest": "^3.0.0"
+  }
+}
