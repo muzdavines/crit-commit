@@ -465,7 +465,8 @@ function applyConsequences(crew: CrewMember, consequences: string[]): string[] {
         rel = { npcId, npcName: npcId.replace(/_/g, ' '), respect: 0, trust: 0, friendship: 0 };
         crew.relationships.push(rel);
       }
-      (rel as Record<string, unknown>)[field] = (rel[field as keyof Relationship] as number || 0) + d;
+      const current = (rel as unknown as Record<string, number>)[field] || 0;
+      (rel as unknown as Record<string, number>)[field] = Math.max(-10, Math.min(10, current + d));
       summary.push(`${rel.npcName}: ${field} ${d > 0 ? '+' : ''}${d}`);
       continue;
     }
