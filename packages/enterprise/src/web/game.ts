@@ -427,9 +427,16 @@ function renderGenerating(el: HTMLElement, title: string = 'Generating Assignmen
 
 /** Start generating a scenario's first beat in the background. Doesn't block or change screens. */
 function startBackgroundGeneration(type: string): void {
-  if (pendingScene || !crew) return;
+  console.log('[startBackgroundGeneration] called with type=', type);
+  if (pendingScene || !crew) {
+    console.log('[startBackgroundGeneration] aborted — pendingScene:', !!pendingScene, 'crew:', !!crew);
+    return;
+  }
   const cost = (ASSIGNMENT_COSTS as any)[type];
-  if (cost === undefined || crew.dutyCredits < cost) return;
+  if (cost === undefined || crew.dutyCredits < cost) {
+    console.log('[startBackgroundGeneration] aborted — cost:', cost, 'credits:', crew.dutyCredits);
+    return;
+  }
 
   pendingSceneType = type;
   pendingSceneReady = null;
@@ -437,6 +444,7 @@ function startBackgroundGeneration(type: string): void {
 
   // Re-render assignments if we're on that screen
   if (screen.id === 'assignments') renderAll();
+  console.log('[startBackgroundGeneration] fetching beat 1 for', type);
 
   // Fetch beat 1 (no previous beats)
   pendingScene = fetch(API + '/api/generate-beat', {
@@ -854,9 +862,13 @@ function renderServiceRecord(el: HTMLElement): void {
 
 function handleKey(e: KeyboardEvent): void {
   const key = e.key.toLowerCase();
+  console.log('[keydown]', { rawKey: e.key, key, screen: screen.id, pendingScene: !!pendingScene, pendingSceneReady: !!pendingSceneReady, pendingSceneError });
 
   // Block input during generation
-  if (screen.id === 'generating' || screen.id === 'generating-next' || screen.id === 'generating-resolution') return;
+  if (screen.id === 'generating' || screen.id === 'generating-next' || screen.id === 'generating-resolution') {
+    console.log('[keydown] blocked — generating');
+    return;
+  }
 
   // In playing screen, choices
   if (screen.id === 'playing') {
@@ -899,22 +911,37 @@ function handleKey(e: KeyboardEvent): void {
 
   // In assignments screen
   if (screen.id === 'assignments') {
+    console.log('[keydown] in assignments. ASSIGNMENT_KEYS[key]=', ASSIGNMENT_KEYS[key], 'crew credits=', crew?.dutyCredits);
     // Enter to play a ready scene
     if (key === 'enter' && pendingSceneReady) {
+      console.log('[keydown] ENTER → playReadyScene');
       playReadyScene();
       return;
     }
     // Type keys to start background generation (only if not already generating)
-    if (!pendingScene && !pendingSceneReady && ASSIGNMENT_KEYS[key]) {
+    if (ASSIGNMENT_KEYS[key]) {
+      if (pendingScene) {
+        console.log('[keydown] blocked — already generating');
+        return;
+      }
+      if (pendingSceneReady) {
+        console.log('[keydown] blocked — scene already ready, press ENTER to play it first');
+        return;
+      }
       const type = ASSIGNMENT_KEYS[key];
       const cost = (ASSIGNMENT_COSTS as any)[type];
-      if (crew && cost !== undefined && crew.dutyCredits >= cost) {
-        startBackgroundGeneration(type);
-      }
+      console.log('[keydown] assignment key matched. type=', type, 'cost=', cost);
+      if (!crew) { console.log('[keydown] no crew'); return; }
+      if (cost === undefined) { console.log('[keydown] no cost for type'); return; }
+      if (crew.dutyCredits < cost) { console.log('[keydown] insufficient credits'); return; }
+      console.log('[keydown] → startBackgroundGeneration(', type, ')');
+      startBackgroundGeneration(type);
       return;
     }
+    console.log('[keydown] no match in assignments handler');
     return;
   }
+  console.log('[keydown] fell through all handlers');
 }
 
 // ── Init ────────────────────────────────────────────
@@ -925,6 +952,8 @@ crewId = params.get('crew') || '';
 if (!crewId) {
   window.location.href = 'main.html';
 } else {
+  console.log('[init] Enterprise game starting. crewId=', crewId);
   document.addEventListener('keydown', handleKey);
+  console.log('[init] keydown listener attached');
   fetchData();
 }
