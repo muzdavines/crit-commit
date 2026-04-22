@@ -9,15 +9,17 @@
   },
   "scripts": {
     "build": "tsc -b && cp src/web/lcars.html dist/web/lcars.html",
+    "dev": "vite",
+    "build:web": "vite build --config vite.config.ts",
     "test": "vitest run",
-    "mcp": "node dist/server/mcp-server.js",
-    "serve-ui": "node dist/web/ui-server.js"
+    "mcp": "node dist/server/mcp-server.js"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.29.0",
     "zod": "^3.22.0"
   },
   "devDependencies": {
+    "vite": "^8.0.9",
     "vitest": "^3.0.0"
   }
 }
