@@ -43,6 +43,7 @@ import {
 } from './crew-file-store.js';
 import { validateCrewName } from './name-validator.js';
 import { calculateCreditsFromTokens } from './duty-credits.js';
+import { checkPromotionEligibility, applyPromotion } from './promotion.js';
 
 // ============================================================================
 // STATE HELPERS
@@ -705,6 +706,53 @@ server.tool(
           appliedLines,
           '',
           `${member.name} is back on duty. Assignments completed: ${member.assignmentsCompleted}.`,
+        ].join('\n'),
+      }],
+    };
+  },
+);
+
+// --- check_promotion ---
+server.tool(
+  'check_promotion',
+  'Check if the deployed crewmember is eligible for promotion. If eligible, promotes them immediately.',
+  {},
+  async () => {
+    const dep = loadDeployment();
+    if (!dep) return { content: [{ type: 'text', text: 'No crewmember deployed.' }] };
+
+    const roster = loadRoster();
+    const member = roster.crew.find(c => c.id === dep.crewId);
+    if (!member) return { content: [{ type: 'text', text: 'Crewmember not found.' }] };
+
+    const check = checkPromotionEligibility(member);
+
+    if (!check.eligible) {
+      const lines = [`${member.name} is not yet eligible for promotion.`];
+      if (check.nextRank) lines.push(`Next rank: ${check.nextRank}`);
+      if (check.reason) lines.push(`Reason: ${check.reason}`);
+      return { content: [{ type: 'text', text: lines.join('\n') }] };
+    }
+
+    const oldRank = member.rank;
+    const newRank = applyPromotion(member);
+    if (!newRank) return { content: [{ type: 'text', text: 'Promotion failed unexpectedly.' }] };
+
+    dep.rank = newRank;
+    saveDeployment(dep);
+    saveRoster(roster);
+
+    return {
+      content: [{
+        type: 'text',
+        text: [
+          `PROMOTION CONFIRMED`,
+          ``,
+          `By order of Captain Jean-Luc Picard, commanding officer USS Enterprise NCC-1701-D:`,
+          ``,
+          `${member.name} is hereby promoted from ${oldRank} to ${newRank}.`,
+          ``,
+          `This promotion is effective immediately. Congratulations, ${newRank} ${member.name}.`,
         ].join('\n'),
       }],
     };
