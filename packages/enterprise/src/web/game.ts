@@ -66,17 +66,39 @@ interface SeasonArc {
   keyFacts: string[];
 }
 
+interface Choice {
+  id: string;
+  text: string;
+  tags: string[];
+  consequences: string[];
+  dc?: 'easy' | 'medium' | 'hard' | 'very_hard';
+  skill?: string | null;
+  leans?: string | null;
+  involvesNpc?: string | null;
+  successText?: string;
+  successConsequences?: string[];
+  partialText?: string;
+  partialConsequences?: string[];
+  silverLiningText?: string;
+  silverLiningConsequences?: string[];
+  failureText?: string;
+  failureConsequences?: string[];
+}
+
+type OutcomeBand =
+  | 'CRIT_SUCCESS'
+  | 'SUCCESS'
+  | 'PARTIAL'
+  | 'SILVER_LINING'
+  | 'FAILURE'
+  | 'CRIT_FAILURE';
+
 interface QueuedScene {
   id: string;
   assignmentType: string;
   creditCost: number;
   narrative: string;
-  choices: Array<{
-    id: string;
-    text: string;
-    tags: string[];
-    consequences: string[];
-  }>;
+  choices: Choice[];
   generatedAt: number;
 }
 
@@ -94,7 +116,10 @@ type Screen =
   | { id: 'resolution'; revealed: boolean }
   | { id: 'relationships' }
   | { id: 'mission-log' }
-  | { id: 'service-record' };
+  | { id: 'service-record' }
+  | { id: 'battle' }
+  | { id: 'generating-battle' }
+  | { id: 'generating-aftermath' };
 
 // ── Constants ───────────────────────────────────────
 
@@ -108,6 +133,36 @@ const ASSIGNMENT_COSTS: Record<string, number> = {
 };
 
 const API = '';
+
+// Canon NPC ids → display names. Mirrors server/npc-database.ts for the browser build.
+// When a new rel_* entry is created, use this to get the proper TNG name.
+const CANON_NPC_NAMES: Record<string, string> = {
+  guinan: 'Guinan',
+  laforge: 'Commander La Forge',
+  worf: 'Lt. Commander Worf',
+  data: 'Commander Data',
+  crusher: 'Doctor Crusher',
+  riker: 'Commander Riker',
+  obrien: "Chief O'Brien",
+  barclay: 'Lt. Barclay',
+  ro: 'Ensign Ro',
+  ogawa: 'Nurse Ogawa',
+  picard: 'Captain Picard',
+  troi: 'Counselor Troi',
+  wesley: 'Wesley Crusher',
+  pulaski: 'Doctor Pulaski',
+  yar: 'Lieutenant Yar',
+};
+
+/** Pretty-print an NPC id for display. Canon ids get their full name; others are title-cased. */
+function prettyNpcName(npcId: string): string {
+  if (CANON_NPC_NAMES[npcId]) return CANON_NPC_NAMES[npcId];
+  return npcId
+    .split('_')
+    .filter(Boolean)
+    .map(w => w.charAt(0).toUpperCase() + w.slice(1))
+    .join(' ');
+}
 
 // ── State ───────────────────────────────────────────
 
@@ -126,9 +181,321 @@ let pendingSceneError: string = ''; // Error message if generation failed
 // Multi-beat scenario state
 let currentScenarioType: string = '';
 let currentScenarioDice: any = null; // Dice rolled for the active scenario (shared across all beats + resolution)
-let scenarioBeats: Array<{ narrative: string; choiceText: string; tags: string[]; consequences: string[] }> = [];
+let scenarioBeats: Array<{ narrative: string; choiceText: string; tags: string[]; consequences: string[]; outcomeBand?: OutcomeBand }> = [];
 let activeBeat: any = null; // The current beat being played
 let resolutionText: string = '';
+let showNumericOdds = false; // Toggled by `?` key — shows band probabilities on each choice
+let lastBeatOutcome: { choiceId: string; choiceText: string; band: OutcomeBand } | null = null;
+
+// ── Skill check resolution (browser port of server/resolve-outcome.ts) ─
+
+const DC_BY_DIFFICULTY: Record<string, number> = { easy: 5, medium: 10, hard: 15, very_hard: 20 };
+const RANK_BONUS: Record<string, number> = {
+  'Ensign': 0, 'Lt. Junior Grade': 1, 'Lieutenant': 2, 'Lt. Commander': 3, 'Commander': 4,
+};
+const CRIT_SUCCESS_CHANCE = 0.03;
+const CRIT_FAILURE_CHANCE = 0.02;
+
+interface FactorBreakdown {
+  skill: { name: string | null; level: number; bonus: number };
+  reputation: { lean: string | null; score: number; bonus: number };
+  relationship: { npcId: string | null; npcName: string | null; score: number; bonus: number };
+  rank: { rank: string; bonus: number };
+  difficulty: { label: string; dc: number };
+  expectedMargin: number;
+}
+
+function factorBreakdown(crew: CrewMember, choice: Choice): FactorBreakdown {
+  const skillName = choice.skill ?? null;
+  const skillLevel = (skillName && crew.skills?.[skillName]) || 0;
+  const skillBonus = skillName ? skillLevel * 2 : 0;
+
+  const leans = choice.leans ?? null;
+  const repScore = (leans && crew.reputation?.[leans]) || 0;
+  let repBonus = 0;
+  if (leans) {
+    if (repScore >= 5) repBonus = 2;
+    else if (repScore <= -5) repBonus = -1;
+  }
+
+  const npcId = choice.involvesNpc ?? null;
+  const rel = npcId ? crew.relationships?.find(r => r.npcId === npcId) : undefined;
+  const relScore = rel ? (rel.respect ?? 0) + (rel.trust ?? 0) : 0;
+  const relBonusRaw = rel ? Math.floor(relScore / 5) : 0;
+  const relBonus = Math.max(-3, Math.min(3, relBonusRaw));
+
+  const rankBonus = RANK_BONUS[crew.rank] ?? 0;
+  const dc = DC_BY_DIFFICULTY[choice.dc ?? 'medium'];
+  const expectedMargin = 11 + skillBonus + repBonus + relBonus + rankBonus - dc;
+
+  return {
+    skill: { name: skillName, level: skillLevel, bonus: skillBonus },
+    reputation: { lean: leans, score: repScore, bonus: repBonus },
+    relationship: { npcId, npcName: rel?.npcName ?? null, score: relScore, bonus: relBonus },
+    rank: { rank: crew.rank, bonus: rankBonus },
+    difficulty: { label: choice.dc ?? 'medium', dc },
+    expectedMargin,
+  };
+}
+
+function badgeFor(expectedMargin: number): string {
+  if (expectedMargin >= 8) return 'Routine';
+  if (expectedMargin >= 3) return 'Solid';
+  if (expectedMargin >= -2) return 'Uncertain';
+  if (expectedMargin >= -7) return 'Long shot';
+  return 'Desperate';
+}
+
+function bandForMargin(margin: number): OutcomeBand {
+  if (margin >= 10) return 'SUCCESS';
+  if (margin >= 0) return 'PARTIAL';
+  if (margin >= -9) return 'SILVER_LINING';
+  return 'FAILURE';
+}
+
+function resolveChoice(crew: CrewMember, choice: Choice): { band: OutcomeBand; margin: number; factors: FactorBreakdown } {
+  const factors = factorBreakdown(crew, choice);
+  const d1 = 1 + Math.floor(Math.random() * 10);
+  const d2 = 1 + Math.floor(Math.random() * 10);
+  const roll = d1 + d2;
+  const margin = roll + factors.skill.bonus + factors.reputation.bonus + factors.relationship.bonus + factors.rank.bonus - factors.difficulty.dc;
+  const base = bandForMargin(margin);
+  let band: OutcomeBand = base;
+  if (base === 'SUCCESS' && Math.random() < CRIT_SUCCESS_CHANCE) band = 'CRIT_SUCCESS';
+  else if (base === 'FAILURE' && Math.random() < CRIT_FAILURE_CHANCE) band = 'CRIT_FAILURE';
+  return { band, margin, factors };
+}
+
+function branchFor(choice: Choice, band: OutcomeBand): { text: string; consequences: string[] } {
+  const map: Record<OutcomeBand, { t?: string; c?: string[] }> = {
+    CRIT_SUCCESS: { t: choice.successText, c: choice.successConsequences },
+    SUCCESS: { t: choice.successText, c: choice.successConsequences },
+    PARTIAL: { t: choice.partialText, c: choice.partialConsequences },
+    SILVER_LINING: { t: choice.silverLiningText, c: choice.silverLiningConsequences },
+    FAILURE: { t: choice.failureText, c: choice.failureConsequences },
+    CRIT_FAILURE: { t: choice.failureText, c: choice.failureConsequences },
+  };
+  const picked = map[band];
+  const text = picked.t ?? choice.text;
+  let cons = (picked.c && picked.c.length ? picked.c : choice.consequences) ?? [];
+  if (band === 'CRIT_SUCCESS') cons = [...cons, 'commendation'];
+  else if (band === 'CRIT_FAILURE') cons = [...cons, 'reprimand'];
+  return { text, consequences: cons };
+}
+
+function bandProbabilities(crew: CrewMember, choice: Choice, iterations = 2000): Record<OutcomeBand, number> {
+  const counts: Record<OutcomeBand, number> = {
+    CRIT_SUCCESS: 0, SUCCESS: 0, PARTIAL: 0, SILVER_LINING: 0, FAILURE: 0, CRIT_FAILURE: 0,
+  };
+  for (let i = 0; i < iterations; i++) {
+    counts[resolveChoice(crew, choice).band]++;
+  }
+  const out = { ...counts };
+  for (const k of Object.keys(out) as OutcomeBand[]) out[k] = out[k] / iterations;
+  return out;
+}
+
+function factorSummary(f: FactorBreakdown): string {
+  const parts: string[] = [];
+  if (f.skill.name) parts.push(`${f.skill.name} Lv ${f.skill.level}`);
+  if (f.reputation.lean && f.reputation.bonus > 0) parts.push(`${f.reputation.lean} reputation`);
+  if (f.reputation.lean && f.reputation.bonus < 0) parts.push(`${f.reputation.lean} mismatch`);
+  if (f.relationship.npcName && f.relationship.bonus > 0) parts.push(`${f.relationship.npcName} trusts you`);
+  else if (f.relationship.npcName && f.relationship.bonus < 0) parts.push(`${f.relationship.npcName} distrusts you`);
+  if (f.rank.bonus > 0) parts.push(`${f.rank.rank} rank`);
+  parts.push(`${f.difficulty.label.replace('_', ' ')} DC`);
+  return parts.join(' · ');
+}
+
+const BAND_LABEL: Record<OutcomeBand, string> = {
+  CRIT_SUCCESS: '✦ CRITICAL SUCCESS',
+  SUCCESS: '✓ SUCCESS',
+  PARTIAL: '◐ PARTIAL SUCCESS',
+  SILVER_LINING: '◑ SILVER LINING',
+  FAILURE: '✗ FAILURE',
+  CRIT_FAILURE: '✗✗ CRITICAL FAILURE',
+};
+const BAND_COLOR: Record<OutcomeBand, string> = {
+  CRIT_SUCCESS: '#ffd94a',
+  SUCCESS: '#7de27d',
+  PARTIAL: '#a9d6ff',
+  SILVER_LINING: '#d0a9ff',
+  FAILURE: '#ff9e7d',
+  CRIT_FAILURE: '#ff6b6b',
+};
+const BADGE_COLOR: Record<string, string> = {
+  'Routine': '#7de27d',
+  'Solid': '#a9d6ff',
+  'Uncertain': '#ffd94a',
+  'Long shot': '#ff9e7d',
+  'Desperate': '#ff6b6b',
+};
+
+// ── Battle state (browser) ────────────────────────────
+
+type BattlePhase = 'approach' | 'contact' | 'climax' | 'aftermath';
+const BATTLE_PHASES: BattlePhase[] = ['approach', 'contact', 'climax', 'aftermath'];
+
+interface BattleCardEffects {
+  enemyHull?: number;
+  shield?: number;
+  hull?: number;
+  casualties?: number;
+  nextPhaseBuff?: { critBonus?: number; damageBonus?: number; label?: string };
+}
+interface BattleCardOutcome {
+  text: string;
+  effects: BattleCardEffects;
+  consequences: string[];
+}
+interface BattleCard {
+  id: string;
+  name: string;
+  department: string;
+  tier: number;
+  skill: string;
+  phases: BattlePhase[];
+  dc: 'easy' | 'medium' | 'hard' | 'very_hard';
+  leans: string | null;
+  tags: string[];
+  outcomes: {
+    success: BattleCardOutcome;
+    partial: BattleCardOutcome;
+    silverLining: BattleCardOutcome;
+    failure: BattleCardOutcome;
+  };
+}
+interface BattleEnemy { name: string; classification: string; description: string; hull: number; hullMax: number; }
+interface BattleDirectives { approach: string; contact: string; climax: string; aftermath: string; }
+interface BattleLogEntry {
+  phase: BattlePhase; cardName: string; band: OutcomeBand; margin: number;
+  narrative: string; effectsApplied: BattleCardEffects; consequences: string[];
+}
+interface BattleState {
+  crewId: string; department: string;
+  enemy: BattleEnemy; setting: string; directives: BattleDirectives;
+  phase: BattlePhase; phaseIndex: number;
+  shield: number; shieldMax: number; hull: number; hullMax: number;
+  casualties: number;
+  pendingBuff: { critBonus: number; damageBonus: number; labels: string[] };
+  log: BattleLogEntry[]; startedAt: number;
+}
+type BattleStatus = 'victory' | 'disengage' | 'defeat' | 'in_progress';
+interface BattleOutcome { status: BattleStatus; evalDelta: number; consequences: string[]; summary: string; }
+
+let battleState: BattleState | null = null;
+let battleHand: BattleCard[] = [];
+let battleLastOutcome: { band: OutcomeBand; margin: number; narrative: string } | null = null;
+let battleFinalOutcome: BattleOutcome | null = null;
+let battleAftermathText = '';
+
+// Card → Choice adapter (mirror of server/battle-engine cardToChoice)
+function battleCardToChoice(card: BattleCard): Choice {
+  return {
+    id: card.id,
+    text: card.name,
+    tags: card.tags ?? [],
+    consequences: [],
+    dc: card.dc,
+    skill: card.skill,
+    leans: card.leans,
+    involvesNpc: null,
+    successText: card.outcomes.success.text,
+    successConsequences: card.outcomes.success.consequences,
+    partialText: card.outcomes.partial.text,
+    partialConsequences: card.outcomes.partial.consequences,
+    silverLiningText: card.outcomes.silverLining.text,
+    silverLiningConsequences: card.outcomes.silverLining.consequences,
+    failureText: card.outcomes.failure.text,
+    failureConsequences: card.outcomes.failure.consequences,
+  };
+}
+
+function clamp(v: number, min: number, max: number): number { return Math.max(min, Math.min(max, v)); }
+
+function battleOutcomeForBand(card: BattleCard, band: OutcomeBand): BattleCardOutcome {
+  const amp = (b: BattleCardOutcome, s: number): BattleCardOutcome => ({
+    text: b.text,
+    effects: {
+      enemyHull: b.effects.enemyHull === undefined ? undefined : Math.round(b.effects.enemyHull * s),
+      shield: b.effects.shield === undefined ? undefined : Math.round(b.effects.shield * s),
+      hull: b.effects.hull === undefined ? undefined : Math.round(b.effects.hull * s),
+      casualties: b.effects.casualties === undefined ? undefined : Math.round(b.effects.casualties * s),
+      nextPhaseBuff: b.effects.nextPhaseBuff ? { ...b.effects.nextPhaseBuff } : undefined,
+    },
+    consequences: b.consequences.slice(),
+  });
+  switch (band) {
+    case 'CRIT_SUCCESS': return amp(card.outcomes.success, 1.5);
+    case 'SUCCESS': return card.outcomes.success;
+    case 'PARTIAL': return card.outcomes.partial;
+    case 'SILVER_LINING': return card.outcomes.silverLining;
+    case 'FAILURE': return card.outcomes.failure;
+    case 'CRIT_FAILURE': return amp(card.outcomes.failure, 1.5);
+  }
+}
+
+function battleApplyOutcome(state: BattleState, card: BattleCard, band: OutcomeBand): { text: string; consequences: string[]; effects: BattleCardEffects } {
+  const out = battleOutcomeForBand(card, band);
+  const effects: BattleCardEffects = { ...out.effects };
+  if (state.pendingBuff.damageBonus > 0 && (effects.enemyHull ?? 0) > 0) {
+    effects.enemyHull = (effects.enemyHull ?? 0) + state.pendingBuff.damageBonus;
+  }
+  state.enemy.hull = clamp(state.enemy.hull - (effects.enemyHull ?? 0), 0, state.enemy.hullMax);
+  state.shield = clamp(state.shield + (effects.shield ?? 0), 0, state.shieldMax);
+  if ((effects.hull ?? 0) < 0 && state.shield > 0) {
+    const hit = -(effects.hull ?? 0);
+    const absorbed = Math.min(state.shield, hit);
+    state.shield -= absorbed;
+    state.hull = clamp(state.hull - (hit - absorbed), 0, state.hullMax);
+  } else {
+    state.hull = clamp(state.hull + (effects.hull ?? 0), 0, state.hullMax);
+  }
+  state.casualties = Math.max(0, state.casualties + (effects.casualties ?? 0));
+  state.pendingBuff = { critBonus: 0, damageBonus: 0, labels: [] };
+  if (effects.nextPhaseBuff) {
+    state.pendingBuff = {
+      critBonus: effects.nextPhaseBuff.critBonus ?? 0,
+      damageBonus: effects.nextPhaseBuff.damageBonus ?? 0,
+      labels: effects.nextPhaseBuff.label ? [effects.nextPhaseBuff.label] : [],
+    };
+  }
+  return { text: out.text, consequences: out.consequences, effects };
+}
+
+function battleComputeOutcome(state: BattleState): BattleOutcome {
+  let status: BattleStatus;
+  if (state.hull <= 0) status = 'defeat';
+  else if (state.enemy.hull <= 0) status = 'victory';
+  else if (state.hull >= state.hullMax * 0.2) status = 'disengage';
+  else status = 'defeat';
+
+  let evalDelta = 0;
+  const consequences: string[] = [];
+  let summary = '';
+  switch (status) {
+    case 'victory': {
+      const remaining = (state.shield + state.hull) / (state.shieldMax + state.hullMax);
+      evalDelta = Math.round(5 + remaining * 10);
+      if (remaining > 0.5) consequences.push('commendation');
+      consequences.push('bold+1');
+      summary = `Enemy disabled. Hull ${state.hull}/${state.hullMax}. Casualties: ${state.casualties}.`;
+      break;
+    }
+    case 'disengage':
+      evalDelta = 2;
+      summary = `Disengaged. Hull ${state.hull}/${state.hullMax}. Casualties: ${state.casualties}.`;
+      break;
+    case 'defeat':
+      evalDelta = -8;
+      consequences.push('reprimand', 'cautious-1');
+      summary = `Severe damage. Hull ${state.hull}/${state.hullMax}. Casualties: ${state.casualties}.`;
+      break;
+    default: summary = 'Battle ended.';
+  }
+  if (state.casualties >= 5) evalDelta -= 3;
+  return { status, evalDelta, consequences, summary };
+}
 
 // ── Helpers ─────────────────────────────────────────
 
@@ -242,8 +609,11 @@ function renderScreen(): void {
     case 'generating': renderGenerating(el, 'Generating Assignment...'); break;
     case 'generating-next': renderGenerating(el, `Generating Beat ${scenarioBeats.length + 1}...`); break;
     case 'generating-resolution': renderGenerating(el, 'Generating Resolution...'); break;
+    case 'generating-battle': renderGenerating(el, 'Red Alert. All hands to battle stations...'); break;
+    case 'generating-aftermath': renderGenerating(el, 'Damage control reports incoming...'); break;
     case 'playing': renderPlaying(el); break;
     case 'resolution': /* managed by startResolution */ break;
+    case 'battle': renderBattle(el); break;
     case 'relationships': renderRelationships(el); break;
     case 'mission-log': renderMissionLog(el); break;
     case 'service-record': renderServiceRecord(el); break;
@@ -257,7 +627,7 @@ function renderFooter(): void {
     if (!s.revealed) {
       el.innerHTML = '<span class="key-hint">[ANY KEY] Skip typewriter</span>';
     } else {
-      el.innerHTML = '<span class="key-hint">[A] Choice A</span><span class="key-hint">[B] Choice B</span><span class="key-hint">[C] Choice C</span>';
+      el.innerHTML = '<span class="key-hint">[A] Choice A</span><span class="key-hint">[B] Choice B</span><span class="key-hint">[C] Choice C</span><span class="key-hint">[?] Toggle odds</span>';
     }
     return;
   }
@@ -270,8 +640,18 @@ function renderFooter(): void {
     }
     return;
   }
-  if (screen.id === 'generating' || screen.id === 'generating-next' || screen.id === 'generating-resolution') {
+  if (screen.id === 'generating' || screen.id === 'generating-next' || screen.id === 'generating-resolution' || screen.id === 'generating-battle' || screen.id === 'generating-aftermath') {
     el.innerHTML = '<span class="key-hint">Generating...</span>';
+    return;
+  }
+  if (screen.id === 'battle') {
+    const n = battleHand.length;
+    const pickKeys = n >= 3
+      ? '<span class="key-hint">[A] Card 1</span><span class="key-hint">[B] Card 2</span><span class="key-hint">[C] Card 3</span>'
+      : n === 2
+        ? '<span class="key-hint">[A] Card 1</span><span class="key-hint">[B] Card 2</span>'
+        : '<span class="key-hint">[A] Card 1</span>';
+    el.innerHTML = `${pickKeys}<span class="key-hint">[?] Toggle odds</span>`;
     return;
   }
   el.innerHTML = `
@@ -486,6 +866,7 @@ async function playReadyScene(): Promise<void> {
   currentScenarioType = type;
   currentScenarioDice = pendingSceneReady.scenarioDice ?? null;
   scenarioBeats = [];
+  lastBeatOutcome = null;
   activeBeat = pendingSceneReady;
   pendingSceneReady = null;
   pendingSceneType = '';
@@ -543,14 +924,46 @@ async function startPlayingBeat(beatNumber: number): Promise<void> {
   screen = { id: 'playing', beatNumber, revealed: true };
   renderFooter();
 
-  const choicesEl = document.getElementById('choices-area')!;
+  renderChoicesArea();
+}
+
+function renderChoicesArea(): void {
+  if (!activeBeat || !crew) return;
+  const choicesEl = document.getElementById('choices-area');
+  if (!choicesEl) return;
   choicesEl.style.display = 'flex';
   const keys = ['A', 'B', 'C'];
-  choicesEl.innerHTML = activeBeat.choices.map((c: any, i: number) => `
+  choicesEl.innerHTML = activeBeat.choices.map((c: Choice, i: number) => {
+    const factors = factorBreakdown(crew!, c);
+    const badge = badgeFor(factors.expectedMargin);
+    const summary = factorSummary(factors);
+    let oddsHtml: string;
+    if (showNumericOdds) {
+      const probs = bandProbabilities(crew!, c, 1500);
+      const pct = (x: number) => `${Math.round(x * 100)}%`;
+      const positive = probs.CRIT_SUCCESS + probs.SUCCESS;
+      const partial = probs.PARTIAL;
+      const silver = probs.SILVER_LINING;
+      const negative = probs.FAILURE + probs.CRIT_FAILURE;
+      oddsHtml = `<div class="choice-odds mono" style="font-size:11px;color:#aaa;margin-top:4px">
+        Success <span style="color:${BAND_COLOR.SUCCESS}">${pct(positive)}</span> ·
+        Partial <span style="color:${BAND_COLOR.PARTIAL}">${pct(partial)}</span> ·
+        Silver <span style="color:${BAND_COLOR.SILVER_LINING}">${pct(silver)}</span> ·
+        Fail <span style="color:${BAND_COLOR.FAILURE}">${pct(negative)}</span>
+      </div>`;
+    } else {
+      oddsHtml = `<div class="choice-odds" style="font-size:11px;color:#999;margin-top:4px">${esc(summary)}</div>`;
+    }
+    return `
     <div class="choice-btn" data-choice="${i}">
-      <span class="choice-key">[${keys[i]}]</span> ${esc(c.text)}
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+        <span><span class="choice-key">[${keys[i]}]</span> ${esc(c.text)}</span>
+        <span class="choice-badge mono" style="color:${BADGE_COLOR[badge] ?? '#aaa'};font-size:11px;white-space:nowrap;border:1px solid ${BADGE_COLOR[badge] ?? '#555'};padding:2px 6px;border-radius:10px">${badge}</span>
+      </div>
+      ${oddsHtml}
     </div>
-  `).join('');
+  `;
+  }).join('');
 
   choicesEl.querySelectorAll('.choice-btn').forEach((btn) => {
     btn.addEventListener('click', () => {
@@ -565,6 +978,54 @@ function renderPlaying(el: HTMLElement): void {
   if (el.children.length === 0) {
     el.innerHTML = '<div class="panel"><div class="panel-head">Loading Scene...</div><div class="panel-body"><div class="empty">PREPARING ASSIGNMENT...</div></div></div>';
   }
+}
+
+// ── Outcome banner ─────────────────────────────────
+
+async function showOutcomeBanner(
+  band: OutcomeBand,
+  margin: number,
+  factors: FactorBreakdown,
+  branchText: string,
+): Promise<void> {
+  const choicesEl = document.getElementById('choices-area');
+  if (!choicesEl) return;
+  choicesEl.style.display = 'flex';
+  choicesEl.innerHTML = `
+    <div style="padding:14px;border:2px solid ${BAND_COLOR[band]};border-radius:10px;background:#0a0a0a">
+      <div style="color:${BAND_COLOR[band]};font-size:16px;font-weight:700;margin-bottom:6px">${BAND_LABEL[band]}</div>
+      <div style="color:#ccc;font-size:14px;margin-bottom:6px;line-height:1.5">${esc(branchText)}</div>
+      <div class="mono" style="color:#666;font-size:11px;margin-bottom:10px">roll margin ${margin >= 0 ? '+' : ''}${margin} · ${esc(factorSummary(factors))}</div>
+      <div style="color:var(--amber);font-size:12px;font-weight:600">Press [ENTER] or click to continue →</div>
+    </div>
+  `;
+
+  // Update the footer hint so the key affordance is visible there too
+  const footerEl = document.getElementById('footer');
+  const prevFooter = footerEl?.innerHTML ?? '';
+  if (footerEl) {
+    footerEl.innerHTML = '<span class="key-hint">[ENTER] Continue</span>';
+  }
+
+  // Wait for explicit Enter or click — no auto-dismiss, so the player can read
+  // the outcome at their own pace.
+  await new Promise<void>((resolve) => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Enter') {
+        cleanup();
+        resolve();
+      }
+    };
+    const onClick = () => { cleanup(); resolve(); };
+    const cleanup = () => {
+      window.removeEventListener('keydown', onKey);
+      document.removeEventListener('click', onClick);
+    };
+    window.addEventListener('keydown', onKey);
+    document.addEventListener('click', onClick);
+  });
+
+  if (footerEl) footerEl.innerHTML = prevFooter;
 }
 
 // ── Consequence Application ─────────────────────────
@@ -629,8 +1090,9 @@ function applyConsequences(crew: CrewMember, consequences: string[]): string[] {
       if (!crew.relationships) crew.relationships = [];
       let rel = crew.relationships.find(r => r.npcId === npcId);
       if (!rel) {
-        rel = { npcId, npcName: npcId.replace(/_/g, ' '), respect: 0, trust: 0, friendship: 0 };
+        rel = { npcId, npcName: prettyNpcName(npcId), respect: 0, trust: 0, friendship: 0 };
         crew.relationships.push(rel);
+        summary.push(`Met ${rel.npcName}`);
       }
       const current = (rel as unknown as Record<string, number>)[field] || 0;
       (rel as unknown as Record<string, number>)[field] = Math.max(-10, Math.min(10, current + d));
@@ -642,21 +1104,86 @@ function applyConsequences(crew: CrewMember, consequences: string[]): string[] {
   return summary;
 }
 
+/**
+ * Push one or more "Captain's log"-style entries to narrativeData.stardateLog
+ * when a scenario wraps up. Covers completion, commendations/reprimands, and new
+ * relationships. Caller is responsible for saving narrative data afterwards.
+ */
+function appendStardateLog(
+  crewMember: CrewMember,
+  assignmentType: string,
+  consequences: string[],
+  beats: Array<{ choiceText: string }>,
+): void {
+  if (!narrativeData) return;
+  const sd = toStardate();
+  const typeLabel = assignmentType.replace(/_/g, ' ').toLowerCase();
+  const finalChoice = beats.length > 0 ? beats[beats.length - 1].choiceText : 'resolved the situation';
+
+  const lines: string[] = [];
+  lines.push(`Stardate ${sd}: Completed ${typeLabel}. ${crewMember.name} ${truncate(finalChoice, 100)}`);
+
+  for (const c of consequences) {
+    if (c === 'commendation') {
+      lines.push(`Stardate ${sd}: ⭐ Commendation entered into ${crewMember.name}'s record.`);
+    } else if (c === 'reprimand') {
+      lines.push(`Stardate ${sd}: ⚠ Reprimand noted in ${crewMember.name}'s record.`);
+    }
+  }
+
+  // Log first-time meetings — any relationship whose combined respect/trust/friendship
+  // equals the delta in the consequences list (i.e., a fresh entry).
+  const relIdsThisScene = new Set<string>();
+  for (const c of consequences) {
+    const m = c.match(/^rel_(.+?)_(respect|trust|friendship)([+-]\d+)$/);
+    if (m) relIdsThisScene.add(m[1]);
+  }
+  for (const npcId of relIdsThisScene) {
+    const rel = crewMember.relationships?.find(r => r.npcId === npcId);
+    if (!rel) continue;
+    // First-meeting heuristic: total interaction is small (|r|+|t|+|f| ≤ 2)
+    const totalAbs = Math.abs(rel.respect) + Math.abs(rel.trust) + Math.abs(rel.friendship);
+    if (totalAbs <= 2) {
+      lines.push(`Stardate ${sd}: First contact noted — ${rel.npcName}.`);
+    }
+  }
+
+  narrativeData.stardateLog.push(...lines);
+  // Keep the log manageable
+  if (narrativeData.stardateLog.length > 500) {
+    narrativeData.stardateLog = narrativeData.stardateLog.slice(-500);
+  }
+}
+
+function truncate(s: string, max: number): string {
+  if (s.length <= max) return s;
+  return s.slice(0, max - 1).trimEnd() + '…';
+}
+
 async function makeBeatChoice(choiceIndex: number): Promise<void> {
   if (!activeBeat || !crew || !narrativeData) return;
-  const choice = activeBeat.choices[choiceIndex];
+  const choice: Choice = activeBeat.choices[choiceIndex];
   if (!choice) return;
 
-  // Record this beat
+  // Resolve the skill check — picks a band + the matching narrative branch
+  const { band, margin, factors } = resolveChoice(crew, choice);
+  const branch = branchFor(choice, band);
+  lastBeatOutcome = { choiceId: choice.id, choiceText: choice.text, band };
+
+  // Show the outcome banner in place of the choices, with the branch narrative
+  await showOutcomeBanner(band, margin, factors, branch.text);
+
+  // Record this beat with the actual consequences that were applied
   scenarioBeats.push({
     narrative: activeBeat.narrative,
     choiceText: choice.text,
     tags: choice.tags,
-    consequences: choice.consequences,
+    consequences: branch.consequences,
+    outcomeBand: band,
   });
 
   // Apply consequences to crew immediately (so sidebar updates)
-  applyConsequences(crew, choice.consequences);
+  applyConsequences(crew, branch.consequences);
 
   // Track tags in narrative recent
   narrativeData.recentChoiceTags.push(...choice.tags);
@@ -682,6 +1209,7 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
           beatNumber: currentBeat + 1,
           previousBeats: scenarioBeats,
           scenarioDice: currentScenarioDice,
+          previousBeatOutcome: lastBeatOutcome,
         }),
       });
       if (!res.ok) throw new Error('Generation failed');
@@ -725,6 +1253,8 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
         consequences: cumulativeConsequences,
         timestamp: Date.now(),
       });
+
+      appendStardateLog(crew, currentScenarioType, cumulativeConsequences, scenarioBeats);
 
       await Promise.all([saveCrewData(), saveNarrativeData()]);
 
@@ -802,15 +1332,18 @@ function renderRelationships(el: HTMLElement): void {
     <span><span class="legend-dot" style="background:var(--purple)"></span>Friendship</span>
   </div>`;
 
-  const pct = (v: number) => Math.min(Math.max((v + 100) / 2, 0), 100);
+  // Map -10..+10 → 0..100%. Zero sits at 50% (center), max positive fills the bar.
+  const pct = (v: number) => Math.min(Math.max((v + 10) * 5, 0), 100);
+  const fmt = (v: number) => (v > 0 ? `+${v}` : `${v}`);
   const rows = crew.relationships.map(r => `
     <div class="rel-row">
       <span class="rel-name">${esc(r.npcName)}</span>
       <div class="rel-bars">
-        <div class="rel-mini-bar"><div class="rel-mini-fill fill-respect" style="width:${pct(r.respect)}%"></div></div>
-        <div class="rel-mini-bar"><div class="rel-mini-fill fill-trust" style="width:${pct(r.trust)}%"></div></div>
-        <div class="rel-mini-bar"><div class="rel-mini-fill fill-friendship" style="width:${pct(r.friendship)}%"></div></div>
+        <div class="rel-mini-bar" title="Respect ${fmt(r.respect)}"><div class="rel-mini-fill fill-respect" style="width:${pct(r.respect)}%"></div></div>
+        <div class="rel-mini-bar" title="Trust ${fmt(r.trust)}"><div class="rel-mini-fill fill-trust" style="width:${pct(r.trust)}%"></div></div>
+        <div class="rel-mini-bar" title="Friendship ${fmt(r.friendship)}"><div class="rel-mini-fill fill-friendship" style="width:${pct(r.friendship)}%"></div></div>
       </div>
+      <span class="rel-nums mono">${fmt(r.respect)}·${fmt(r.trust)}·${fmt(r.friendship)}</span>
     </div>
   `).join('');
 
@@ -885,11 +1418,29 @@ function handleKey(e: KeyboardEvent): void {
   if (screen.id === 'playing') {
     const s = screen as { id: 'playing'; beatNumber: number; revealed: boolean };
     if (s.revealed) {
+      if (key === '?' || (e.shiftKey && key === '/')) {
+        showNumericOdds = !showNumericOdds;
+        renderChoicesArea();
+        return;
+      }
       if (key === 'a') { makeBeatChoice(0); return; }
       if (key === 'b') { makeBeatChoice(1); return; }
       if (key === 'c') { makeBeatChoice(2); return; }
     }
     // Skip typewriter is handled by the typewrite function's own listener
+    return;
+  }
+
+  // In battle screen, card picks
+  if (screen.id === 'battle') {
+    if (key === '?' || (e.shiftKey && key === '/')) {
+      showNumericOdds = !showNumericOdds;
+      renderAll();
+      return;
+    }
+    if (key === 'a') { pickBattleCard(0); return; }
+    if (key === 'b') { pickBattleCard(1); return; }
+    if (key === 'c') { pickBattleCard(2); return; }
     return;
   }
 
@@ -902,7 +1453,14 @@ function handleKey(e: KeyboardEvent): void {
       scenarioBeats = [];
       currentScenarioType = '';
       currentScenarioDice = null;
+      lastBeatOutcome = null;
       resolutionText = '';
+      // Battle-specific cleanup (safe if not in a battle)
+      battleState = null;
+      battleHand = [];
+      battleLastOutcome = null;
+      battleFinalOutcome = null;
+      battleAftermathText = '';
       screen = { id: 'assignments' };
       renderAll();
     }
@@ -946,6 +1504,11 @@ function handleKey(e: KeyboardEvent): void {
       if (!crew) { console.log('[keydown] no crew'); return; }
       if (cost === undefined) { console.log('[keydown] no cost for type'); return; }
       if (crew.dutyCredits < cost) { console.log('[keydown] insufficient credits'); return; }
+      if (type === 'SPACE_BATTLE') {
+        console.log('[keydown] → startBattle(', type, ')');
+        startBattle();
+        return;
+      }
       console.log('[keydown] → startBackgroundGeneration(', type, ')');
       startBackgroundGeneration(type);
       return;
@@ -955,6 +1518,305 @@ function handleKey(e: KeyboardEvent): void {
   }
   console.log('[keydown] fell through all handlers');
 }
+
+// ── Battle flow ─────────────────────────────────────
+
+async function startBattle(): Promise<void> {
+  if (!crew) return;
+  const cost = ASSIGNMENT_COSTS.SPACE_BATTLE;
+  if (crew.dutyCredits < cost) return;
+
+  // Deduct credits up front
+  crew.dutyCredits -= cost;
+  await saveCrewData();
+  renderSidebar();
+
+  screen = { id: 'generating-battle' };
+  renderAll();
+
+  try {
+    const res = await fetch(API + '/api/battle/start', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ crewId }),
+    });
+    if (!res.ok) throw new Error(`Battle start failed: ${res.status}`);
+    const data = await res.json();
+    battleState = data.state;
+    battleHand = data.hand;
+    battleLastOutcome = null;
+    battleFinalOutcome = null;
+    battleAftermathText = '';
+    screen = { id: 'battle' };
+    renderAll();
+  } catch (err: any) {
+    console.error('[startBattle] error:', err);
+    alert('Failed to generate battle: ' + (err?.message ?? err));
+    // Refund credits on failure
+    if (crew) { crew.dutyCredits += cost; await saveCrewData(); renderSidebar(); }
+    screen = { id: 'assignments' };
+    renderAll();
+  }
+}
+
+function renderBattle(el: HTMLElement): void {
+  if (!battleState || !crew) {
+    el.innerHTML = '<div class="panel"><div class="panel-head">Battle</div><div class="panel-body"><div class="empty">NO BATTLE ACTIVE</div></div></div>';
+    return;
+  }
+  const s = battleState;
+  const phaseNum = s.phaseIndex + 1;
+  const phaseLabel = s.phase.toUpperCase();
+
+  const bar = (cur: number, max: number, color: string) => {
+    const pct = Math.max(0, Math.min(100, Math.round((cur / max) * 100)));
+    return `<div class="rep-bar" style="flex:1;height:14px;border-color:${color}"><div class="rep-fill" style="width:${pct}%;background:${color}"></div></div>`;
+  };
+  const deptHead = DEPARTMENT_HEAD_FOR[crew.department] ?? 'Bridge';
+  const directive = s.directives[s.phase];
+
+  const buffLine = s.pendingBuff.labels.length > 0
+    ? `<div class="mono" style="color:#ffd94a;font-size:11px;margin-top:4px">Carrying into this phase: ${esc(s.pendingBuff.labels.join(', '))}</div>`
+    : '';
+
+  const lastOutcomeBox = battleLastOutcome
+    ? `<div style="padding:8px;border:1px solid ${BAND_COLOR[battleLastOutcome.band]};border-radius:6px;margin-bottom:10px;background:#0a0a0a">
+        <div class="mono" style="color:${BAND_COLOR[battleLastOutcome.band]};font-size:11px;font-weight:600">${BAND_LABEL[battleLastOutcome.band]} · margin ${battleLastOutcome.margin >= 0 ? '+' : ''}${battleLastOutcome.margin}</div>
+        <div style="font-size:12px;color:#ccc;margin-top:2px">${esc(battleLastOutcome.narrative)}</div>
+      </div>`
+    : '';
+
+  const cardsHtml = battleHand.map((card, i) => {
+    const choice = battleCardToChoice(card);
+    const factors = factorBreakdown(crew!, choice);
+    const badge = badgeFor(factors.expectedMargin);
+    const summary = factorSummary(factors);
+    const keyLetter = ['A', 'B', 'C'][i];
+    const tierTag = `T${card.tier}`;
+    let oddsHtml = '';
+    if (showNumericOdds) {
+      const probs = bandProbabilities(crew!, choice, 1500);
+      const pct = (x: number) => `${Math.round(x * 100)}%`;
+      const win = probs.CRIT_SUCCESS + probs.SUCCESS;
+      oddsHtml = `<div class="mono" style="font-size:11px;color:#aaa;margin-top:4px">Success ${pct(win)} · Partial ${pct(probs.PARTIAL)} · Silver ${pct(probs.SILVER_LINING)} · Fail ${pct(probs.FAILURE + probs.CRIT_FAILURE)}</div>`;
+    } else {
+      oddsHtml = `<div style="font-size:11px;color:#999;margin-top:4px">${esc(summary)}</div>`;
+    }
+    return `
+      <div class="choice-btn" data-card="${i}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+          <span><span class="choice-key">[${keyLetter}]</span> ${esc(card.name)} <span class="mono" style="color:#666;font-size:10px">${tierTag}</span></span>
+          <span class="mono" style="color:${BADGE_COLOR[badge] ?? '#aaa'};font-size:11px;white-space:nowrap;border:1px solid ${BADGE_COLOR[badge] ?? '#555'};padding:2px 6px;border-radius:10px">${badge}</span>
+        </div>
+        ${oddsHtml}
+      </div>`;
+  }).join('');
+
+  el.innerHTML = `
+    <div class="panel" style="border-color:#ff6b6b">
+      <div class="panel-head" style="background:#ff6b6b;color:#000">⚠ RED ALERT — ${esc(s.enemy.classification)}</div>
+      <div class="panel-body">
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+          <span class="detail-label" style="min-width:70px">Shields</span>
+          ${bar(s.shield, s.shieldMax, '#7bc6ff')}
+          <span class="mono" style="min-width:40px;text-align:right">${s.shield}</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
+          <span class="detail-label" style="min-width:70px">Hull</span>
+          ${bar(s.hull, s.hullMax, '#7de27d')}
+          <span class="mono" style="min-width:40px;text-align:right">${s.hull}</span>
+        </div>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span class="detail-label" style="min-width:70px">Enemy</span>
+          ${bar(s.enemy.hull, s.enemy.hullMax, '#ff6b6b')}
+          <span class="mono" style="min-width:40px;text-align:right">${s.enemy.hull}</span>
+        </div>
+        ${s.casualties > 0 ? `<div class="mono" style="color:#ff9e7d;font-size:11px;margin-top:6px">Casualties: ${s.casualties}</div>` : ''}
+        ${buffLine}
+      </div>
+    </div>
+
+    <div class="panel" style="border-color:var(--amber);margin-top:10px">
+      <div class="panel-head" style="background:var(--amber);color:#000">PHASE ${phaseNum} OF 4 · ${esc(phaseLabel)}</div>
+      <div class="panel-body">
+        <div style="color:var(--gold);font-size:14px;margin-bottom:8px"><strong>${esc(deptHead)}:</strong> "${esc(directive)}"</div>
+        ${lastOutcomeBox}
+        <div style="color:var(--ltblue);font-size:12px;margin:8px 0 6px 0">YOUR STATION · ${esc(STATION_LABEL[crew.department] ?? crew.department)}</div>
+        <div class="choices" id="battle-cards-area" style="display:flex;flex-direction:column;gap:8px">${cardsHtml}</div>
+      </div>
+    </div>
+  `;
+
+  document.querySelectorAll('#battle-cards-area .choice-btn').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const idx = parseInt((btn as HTMLElement).dataset.card!);
+      pickBattleCard(idx);
+    });
+  });
+}
+
+async function pickBattleCard(index: number): Promise<void> {
+  if (!battleState || !crew) return;
+  const card = battleHand[index];
+  if (!card) return;
+
+  const choice = battleCardToChoice(card);
+  const { band, margin } = resolveChoice(crew, choice);
+  const result = battleApplyOutcome(battleState, card, band);
+  battleLastOutcome = { band, margin, narrative: result.text };
+
+  // Append to battle log
+  battleState.log.push({
+    phase: battleState.phase,
+    cardName: card.name,
+    band,
+    margin,
+    narrative: result.text,
+    effectsApplied: result.effects,
+    consequences: result.consequences,
+  });
+
+  // Apply crew-facing consequences (rep/skill/commendation/etc.)
+  applyConsequences(crew, result.consequences);
+  await saveCrewData();
+  renderSidebar();
+  renderAll();
+
+  // Brief pause so the outcome registers
+  await new Promise<void>((resolve) => setTimeout(resolve, 900));
+
+  // Check end conditions
+  if (battleState.hull <= 0 || battleState.enemy.hull <= 0) {
+    await finishBattle();
+    return;
+  }
+
+  // Advance phase
+  const nextIdx = battleState.phaseIndex + 1;
+  if (nextIdx >= BATTLE_PHASES.length) {
+    await finishBattle();
+    return;
+  }
+  battleState.phaseIndex = nextIdx;
+  battleState.phase = BATTLE_PHASES[nextIdx];
+
+  // Fetch next-phase hand
+  try {
+    const res = await fetch(API + '/api/battle/draw', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ crewId, phase: battleState.phase }),
+    });
+    const data = await res.json();
+    battleHand = data.hand || [];
+    renderAll();
+  } catch (err) {
+    console.error('[pickBattleCard] draw error', err);
+    battleHand = [];
+    renderAll();
+  }
+}
+
+async function finishBattle(): Promise<void> {
+  if (!battleState || !crew || !narrativeData) return;
+
+  battleFinalOutcome = battleComputeOutcome(battleState);
+  // Apply eval delta and any terminal consequences
+  crew.evaluationScore = Math.max(0, Math.min(100, crew.evaluationScore + battleFinalOutcome.evalDelta));
+  applyConsequences(crew, battleFinalOutcome.consequences);
+  crew.assignmentsCompleted = (crew.assignmentsCompleted ?? 0) + 1;
+
+  // Fetch aftermath narrative
+  screen = { id: 'generating-aftermath' };
+  renderAll();
+
+  try {
+    const res = await fetch(API + '/api/battle/aftermath', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ crewId, state: battleState, outcome: battleFinalOutcome }),
+    });
+    const data = await res.json();
+    battleAftermathText = data.narrative ?? '';
+  } catch (err) {
+    console.error('[finishBattle] aftermath error', err);
+    battleAftermathText = `The engagement ends. ${crew.name} reports to the debrief.`;
+  }
+
+  // Log to mission-log and service-record
+  const statusLabel = {
+    victory: 'Victory',
+    disengage: 'Disengaged',
+    defeat: 'Defeated',
+    in_progress: 'Inconclusive',
+  }[battleFinalOutcome.status];
+  narrativeData.completedAssignments.push({
+    type: 'SPACE_BATTLE',
+    choiceMade: `${statusLabel} vs ${battleState.enemy.classification}`,
+    tags: [battleFinalOutcome.status, battleState.department],
+    consequences: battleFinalOutcome.consequences,
+    timestamp: Date.now(),
+  });
+  narrativeData.stardateLog.push(`Stardate ${toStardate()} — ${statusLabel} vs ${battleState.enemy.classification}. ${battleFinalOutcome.summary}`);
+
+  await Promise.all([saveCrewData(), saveNarrativeData()]);
+  renderSidebar();
+
+  // Render the battle resolution as an aftermath panel; reuse typewriter + resolution UI
+  resolutionText = battleAftermathText;
+  screen = { id: 'resolution', revealed: false };
+  renderAll();
+  await startBattleResolutionRender();
+}
+
+async function startBattleResolutionRender(): Promise<void> {
+  const el = document.getElementById('main-content')!;
+  if (!battleFinalOutcome || !crew || !battleState) return;
+  const statusColor =
+    battleFinalOutcome.status === 'victory' ? '#7de27d' :
+    battleFinalOutcome.status === 'disengage' ? '#ffd94a' : '#ff6b6b';
+  const statusLabel = battleFinalOutcome.status.toUpperCase();
+  el.innerHTML = `
+    <div class="panel" style="border-color:${statusColor}">
+      <div class="panel-head" style="background:${statusColor};color:#000">BATTLE ${statusLabel}</div>
+      <div class="panel-body">
+        <div class="typewriter-text" id="resolution-text"></div>
+        <div id="resolution-consequences" style="display:none;margin-top:12px">
+          <div class="detail-label">Battle Summary</div>
+          <div class="consequence">${esc(battleFinalOutcome.summary)}</div>
+          <div class="detail-label" style="margin-top:8px">Evaluation ${battleFinalOutcome.evalDelta >= 0 ? '+' : ''}${battleFinalOutcome.evalDelta}</div>
+          ${battleFinalOutcome.consequences.length > 0
+            ? battleFinalOutcome.consequences.map(c => `<div class="consequence">${esc(c)}</div>`).join('')
+            : ''}
+        </div>
+      </div>
+    </div>
+  `;
+  const textEl = document.getElementById('resolution-text')!;
+  await typewrite(textEl, battleAftermathText || 'The engagement ends.');
+  document.getElementById('resolution-consequences')!.style.display = 'block';
+  screen = { id: 'resolution', revealed: true };
+  renderFooter();
+}
+
+// Dept-head name lookup for battle directive display
+const DEPARTMENT_HEAD_FOR: Record<string, string> = {
+  Engineering: 'Commander La Forge',
+  Security: 'Lieutenant Commander Worf',
+  Science: 'Commander Data',
+  Medical: 'Doctor Crusher',
+  Operations: 'Commander Riker',
+  'Flight Control': 'Bridge',
+};
+
+const STATION_LABEL: Record<string, string> = {
+  Engineering: 'Main Engineering Console',
+  Security: 'Tactical Console',
+  Science: 'Science II Station',
+  Medical: 'Sickbay',
+  Operations: 'Ops II Station',
+  'Flight Control': 'Relief Helm',
+};
 
 // ── Init ────────────────────────────────────────────
 

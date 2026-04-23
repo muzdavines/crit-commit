@@ -6,6 +6,8 @@ import { resolvePath, SAVE_DIR, CREW_FILE } from '../constants.js';
 import { buildAssignmentPrompt, buildBeatPrompt, buildResolutionPrompt } from './scene-prompts.js';
 import { AssignmentType } from '../types.js';
 import { rollScenario } from './scenario-elements.js';
+import { buildBattleIntroPrompt, buildBattleAftermathPrompt, parseBattleIntro } from './battle-prompts.js';
+import { initBattleState, drawHand, availableCards } from './battle-engine.js';
 
 const saveDir = resolvePath(SAVE_DIR);
 const NARRATIVE_FILE = 'narrative.json';
@@ -73,23 +75,95 @@ function generateWithClaude(prompt: string): Promise<string> {
   });
 }
 
-function parseSceneResponse(response: string): { narrative: string; choices: Array<{ id: string; text: string; tags: string[]; consequences: string[] }> } | null {
+interface ParsedChoice {
+  id: string;
+  text: string;
+  tags: string[];
+  consequences: string[];
+  dc?: string;
+  skill?: string | null;
+  leans?: string | null;
+  involvesNpc?: string | null;
+  successText?: string;
+  successConsequences?: string[];
+  partialText?: string;
+  partialConsequences?: string[];
+  silverLiningText?: string;
+  silverLiningConsequences?: string[];
+  failureText?: string;
+  failureConsequences?: string[];
+}
+
+const CSV = (s: string | undefined) =>
+  (s ?? '').split(',').map((x) => x.trim()).filter(Boolean);
+
+const nullable = (s: string | undefined) => {
+  const trimmed = (s ?? '').trim();
+  if (!trimmed || trimmed.toLowerCase() === 'none' || trimmed.toLowerCase() === 'null') return null;
+  return trimmed;
+};
+
+function parseChoiceBlock(block: string, letter: string): ParsedChoice | null {
+  const line = (label: string): string | undefined => {
+    const m = block.match(new RegExp(`^${label}:\\s*(.+?)\\s*$`, 'im'));
+    return m?.[1];
+  };
+  const multiline = (label: string): string | undefined => {
+    // Capture everything until the next UPPER_UNDERSCORE_LABEL: at start of a line, or end.
+    const re = new RegExp(`^${label}:\\s*([\\s\\S]*?)(?=\\n[A-Z][A-Z_]*:|\\s*$)`, 'im');
+    const m = block.match(re);
+    return m?.[1]?.trim();
+  };
+
+  const firstLine = block.match(/^(.+)/)?.[1]?.trim();
+  if (!firstLine) return null;
+
+  const tags = CSV(line('TAGS'));
+  // Legacy fallback: CONSEQUENCES without per-band fields
+  const flatConsequences = CSV(line('CONSEQUENCES'));
+
+  const parsed: ParsedChoice = {
+    id: letter,
+    text: firstLine,
+    tags,
+    consequences: flatConsequences,
+    dc: nullable(line('DC')) ?? undefined,
+    skill: nullable(line('SKILL')),
+    leans: nullable(line('LEANS')),
+    involvesNpc: nullable(line('INVOLVES_NPC')),
+    successText: multiline('SUCCESS'),
+    successConsequences: CSV(line('SUCCESS_CONSEQUENCES')),
+    partialText: multiline('PARTIAL'),
+    partialConsequences: CSV(line('PARTIAL_CONSEQUENCES')),
+    silverLiningText: multiline('SILVER_LINING'),
+    silverLiningConsequences: CSV(line('SILVER_LINING_CONSEQUENCES')),
+    failureText: multiline('FAILURE'),
+    failureConsequences: CSV(line('FAILURE_CONSEQUENCES')),
+  };
+
+  // Backfill flat consequences from band consequences if legacy field empty
+  if (parsed.consequences.length === 0) {
+    parsed.consequences = [
+      ...(parsed.successConsequences ?? []),
+      ...(parsed.partialConsequences ?? []),
+    ];
+  }
+  return parsed;
+}
+
+function parseSceneResponse(response: string): { narrative: string; choices: ParsedChoice[] } | null {
   const narrativeMatch = response.match(/NARRATIVE:\s*\n([\s\S]*?)(?=\nCHOICE A:)/i);
   if (!narrativeMatch) return null;
   const narrative = narrativeMatch[1].trim();
-  const choices: Array<{ id: string; text: string; tags: string[]; consequences: string[] }> = [];
 
+  // Split into per-choice blocks from CHOICE A/B/C headers
+  const choices: ParsedChoice[] = [];
   for (const letter of ['A', 'B', 'C']) {
-    const pattern = new RegExp(`CHOICE ${letter}:\\s*(.+?)\\nTAGS:\\s*(.+?)\\nCONSEQUENCES:\\s*(.+?)(?=\\nCHOICE [A-C]:|\\s*$)`, 'is');
-    const match = response.match(pattern);
-    if (match) {
-      choices.push({
-        id: letter,
-        text: match[1].trim(),
-        tags: match[2].trim().split(',').map((t: string) => t.trim()).filter(Boolean),
-        consequences: match[3].trim().split(',').map((c: string) => c.trim()).filter(Boolean),
-      });
-    }
+    const blockPattern = new RegExp(`CHOICE ${letter}:\\s*([\\s\\S]*?)(?=\\nCHOICE [A-C]:|$)`, 'i');
+    const match = response.match(blockPattern);
+    if (!match) continue;
+    const parsed = parseChoiceBlock(match[1], letter);
+    if (parsed) choices.push(parsed);
   }
   return choices.length >= 3 ? { narrative, choices } : null;
 }
@@ -185,7 +259,7 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
-            const { assignmentType, crewId, beatNumber, previousBeats, scenarioDice: providedDice } = JSON.parse(body);
+            const { assignmentType, crewId, beatNumber, previousBeats, scenarioDice: providedDice, previousBeatOutcome } = JSON.parse(body);
             const crewRaw = readFile(CREW_FILE);
             const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
             const crew = roster.crew.find((c: any) => c.id === crewId);
@@ -209,6 +283,7 @@ export function enterpriseApiPlugin(): Plugin {
               beatNumber,
               previousBeats || [],
               scenarioDice,
+              previousBeatOutcome || null,
             );
             const response = await generateWithClaude(prompt);
             const scene = parseSceneResponse(response);
@@ -271,6 +346,155 @@ export function enterpriseApiPlugin(): Plugin {
             }));
           } catch (e: any) {
             console.error('[generate-resolution] Error:', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+          }
+        });
+      });
+
+      // ── Space Battle ──────────────────────────────────
+      // Start a battle: generate enemy + 4 phase directives via Claude, seed BattleState,
+      // return state + first-phase hand. The client runs the battle state machine locally
+      // and only calls back to the server for the aftermath narrative.
+      server.middlewares.use('/api/battle/start', (req: any, res: any) => {
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"error":"POST only"}');
+          return;
+        }
+
+        let body = '';
+        req.on('data', (chunk: string) => body += chunk);
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          try {
+            const { crewId } = JSON.parse(body);
+            const crewRaw = readFile(CREW_FILE);
+            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+            const crew = roster.crew.find((c: any) => c.id === crewId);
+            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+
+            // Roll scenario dice to flavor enemy/setting choice
+            const narrativeRaw = readFile(NARRATIVE_FILE);
+            const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : { recentRolls: [] };
+            const dice = rollScenario(AssignmentType.SPACE_BATTLE, narrative.recentRolls ?? []);
+
+            const prompt = buildBattleIntroPrompt(crew, dice);
+            const response = await generateWithClaude(prompt);
+            const parsed = parseBattleIntro(response);
+            if (!parsed) {
+              console.error('[battle/start] Parse failed. Raw response:', response.slice(0, 500));
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: 'Failed to parse battle intro', raw: response.slice(0, 200) }));
+              return;
+            }
+
+            const state = initBattleState({
+              crewId,
+              department: crew.department,
+              enemy: parsed.enemy,
+              setting: parsed.setting,
+              directives: parsed.directives,
+            });
+
+            const hand = drawHand(crew, state.phase);
+
+            res.end(JSON.stringify({
+              state,
+              hand,
+              scenarioDice: dice,
+              generatedAt: Date.now(),
+            }));
+          } catch (e: any) {
+            console.error('[battle/start] Error:', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+          }
+        });
+      });
+
+      // Draw a fresh hand for the current phase (client calls this between phases).
+      server.middlewares.use('/api/battle/draw', (req: any, res: any) => {
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"error":"POST only"}');
+          return;
+        }
+
+        let body = '';
+        req.on('data', (chunk: string) => body += chunk);
+        req.on('end', () => {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          try {
+            const { crewId, phase } = JSON.parse(body);
+            const crewRaw = readFile(CREW_FILE);
+            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+            const crew = roster.crew.find((c: any) => c.id === crewId);
+            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+            const hand = drawHand(crew, phase);
+            res.end(JSON.stringify({ hand }));
+          } catch (e: any) {
+            console.error('[battle/draw] Error:', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+          }
+        });
+      });
+
+      server.middlewares.use('/api/battle/aftermath', (req: any, res: any) => {
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"error":"POST only"}');
+          return;
+        }
+
+        let body = '';
+        req.on('data', (chunk: string) => body += chunk);
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          try {
+            const { crewId, state, outcome } = JSON.parse(body);
+            const crewRaw = readFile(CREW_FILE);
+            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+            const crew = roster.crew.find((c: any) => c.id === crewId);
+            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+
+            const prompt = buildBattleAftermathPrompt(crew, state, outcome);
+            const response = await generateWithClaude(prompt);
+
+            res.end(JSON.stringify({
+              narrative: response.trim(),
+              generatedAt: Date.now(),
+            }));
+          } catch (e: any) {
+            console.error('[battle/aftermath] Error:', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }

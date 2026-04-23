@@ -1,4 +1,4 @@
-import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HEADS, ScenarioDice } from '../types.js';
+import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HEADS, ScenarioDice, DEPARTMENT_SKILLS, PreviousBeatOutcome } from '../types.js';
 import { getNPCsForDepartment } from './npc-database.js';
 import { buildSeasonContext } from './season-engine.js';
 
@@ -376,6 +376,8 @@ export interface PreviousBeat {
   narrative: string;
   choiceText: string;
   tags: string[];
+  /** Outcome band from the skill-check. Optional for backward compat. */
+  outcomeBand?: PreviousBeatOutcome['band'];
 }
 
 export function buildBeatPrompt(
@@ -385,6 +387,7 @@ export function buildBeatPrompt(
   beatNumber: number,
   previousBeats: PreviousBeat[],
   scenarioDice?: ScenarioDice | null,
+  previousOutcome?: PreviousBeatOutcome | null,
 ): string {
   const deptHead = DEPARTMENT_HEADS[crew.department];
   const recentTags = (narrative.recentChoiceTags ?? []).slice(-5);
@@ -392,17 +395,31 @@ export function buildBeatPrompt(
     ? `Recent behavioral tendencies: ${recentTags.join(', ')}`
     : 'No established behavioral pattern yet.';
 
+  const deptSkills = DEPARTMENT_SKILLS[crew.department].join(', ');
+
   const previousSection = previousBeats.length === 0
     ? 'This is the opening beat of the scenario.'
     : previousBeats.map((b, i) =>
         `BEAT ${i + 1} NARRATIVE:\n${b.narrative}\n\nBEAT ${i + 1} CHOICE: ${b.choiceText} (tags: ${b.tags.join(', ')})`
       ).join('\n\n');
 
+  const outcomeGuidance = previousOutcome
+    ? `
+### PREVIOUS BEAT OUTCOME
+The player chose: "${previousOutcome.choiceText}"
+Result: ${outcomeBandLabel(previousOutcome.band)}
+
+Weave this outcome naturally into the opening of this beat. ${outcomeBandGuidance(previousOutcome.band)}
+`
+    : '';
+
   const stageGuidance = beatNumber === 1
     ? 'Set up the scenario. Introduce the situation and stakes. Present the first meaningful decision.'
     : beatNumber === 2
-      ? 'Complicate things based on the previous choice. Raise the stakes. The situation should now be more complex or urgent.'
+      ? 'Complicate things based on the previous choice and its outcome. Raise the stakes. The situation should now be more complex or urgent.'
       : 'This is the climactic decision. The scenario reaches its critical moment. The next choice determines the outcome.';
+
+  const typeFrame = buildAssignmentTypeFrame(assignmentType, crew.department);
 
   const ingredientsSection = (beatNumber === 1 && scenarioDice)
     ? `
@@ -429,37 +446,143 @@ You are the game master for a Star Trek TNG RPG. Generate beat ${beatNumber} of 
 - Name: ${crew.name}
 - Gender: ${pronounsFor(crew).genderLabel} — USE THESE PRONOUNS CONSISTENTLY
 - Rank: ${crew.rank}
-- Department: ${crew.department}
+- Department: ${crew.department} (available skills: ${deptSkills})
 - Reports to: ${deptHead}
 - Background: ${crew.background || 'Standard Starfleet Academy graduate.'}
 - ${personalityNote}
 
 ### Previous beats in this scenario
 ${previousSection}
-${ingredientsSection}
+${outcomeGuidance}${typeFrame}${ingredientsSection}
 ### Instructions
 ${stageGuidance}
 
 Keep the narrative SHORT — 1-2 paragraphs max. The player needs to make a choice quickly.
+
+Each choice you write will be resolved by a skill-check on the player's side — outcomes can be Success, Partial, Silver-Lining failure, or Failure. You MUST provide a full per-band narrative branch for each choice so the game can show the right aftermath. Calibrate DC to a junior officer: most meaningful choices are \`medium\` or \`hard\`. Only use \`easy\` for choices the character is already trained for; only use \`very_hard\` for reaches that clearly exceed their station.
 
 Return your response in this EXACT format:
 
 NARRATIVE:
 [1-2 paragraph scene text]
 
+**NPC tracking rules** — any named character the officer meaningfully interacts with should get a stable lowercase snake_case id you use consistently across INVOLVES_NPC and rel_<id>_* consequence codes. Canon ids (use these when applicable): laforge, worf, data, riker, crusher, picard, troi, guinan, obrien, barclay, ro, ogawa, wesley, pulaski, yar. Non-canon characters introduced in the scenario (alien ambassadors, ensigns, guests, rivals, villains) should get a short id derived from their name: "Ambassador Vekar" → vekar, "Ensign T'Pira" → tpira, "Dr. Marcus Yang" → marcus_yang. Emit rel_<id>_respect/trust/friendship consequences whenever an interaction shifts the relationship — even small shifts (±1). This is how the player's relationship list grows.
+
 CHOICE A: [choice text]
 TAGS: [comma-separated personality tags like cautious, by-the-book]
-CONSEQUENCES: [comma-separated codes like cautious+1, commendation, rel_laforge_respect+1]
+DC: [easy | medium | hard | very_hard]
+SKILL: [one of the department skills listed above, or "none" for a pure judgement call]
+LEANS: [one of: cautious, bold, diplomatic, direct, byTheBook, creative — or "none"]
+INVOLVES_NPC: [snake_case npc id — canon or scenario-introduced — or "none"]
+SUCCESS: [1-2 sentence narrative of what happens if this goes well]
+SUCCESS_CONSEQUENCES: [codes like bold+1, commendation, rel_worf_respect+1, skill_Tactical+1, rel_vekar_trust+2]
+PARTIAL: [1-2 sentence narrative of a mixed outcome — goal met, minor cost]
+PARTIAL_CONSEQUENCES: [codes — usually smaller reward + one small cost]
+SILVER_LINING: [1-2 sentences — primary goal missed, but something useful gained: a clue, insight, ally, or skill tick from the lesson]
+SILVER_LINING_CONSEQUENCES: [codes — usually a skill tick or small positive despite the miss]
+FAILURE: [1-2 sentences of clean failure — don't be cruel, but don't sugar-coat it either]
+FAILURE_CONSEQUENCES: [codes like bold-1, reprimand, rel_worf_respect-1]
 
 CHOICE B: [choice text]
 TAGS: [tags]
-CONSEQUENCES: [codes]
+DC: [...]
+SKILL: [...]
+LEANS: [...]
+INVOLVES_NPC: [...]
+SUCCESS: [...]
+SUCCESS_CONSEQUENCES: [...]
+PARTIAL: [...]
+PARTIAL_CONSEQUENCES: [...]
+SILVER_LINING: [...]
+SILVER_LINING_CONSEQUENCES: [...]
+FAILURE: [...]
+FAILURE_CONSEQUENCES: [...]
 
 CHOICE C: [choice text]
 TAGS: [tags]
-CONSEQUENCES: [codes]
+DC: [...]
+SKILL: [...]
+LEANS: [...]
+INVOLVES_NPC: [...]
+SUCCESS: [...]
+SUCCESS_CONSEQUENCES: [...]
+PARTIAL: [...]
+PARTIAL_CONSEQUENCES: [...]
+SILVER_LINING: [...]
+SILVER_LINING_CONSEQUENCES: [...]
+FAILURE: [...]
+FAILURE_CONSEQUENCES: [...]
 
 Tone: TNG-appropriate (PG), canon characters in-character, no real-world code references.`;
+}
+
+/**
+ * Returns an assignment-type specific framing block for buildBeatPrompt.
+ * Without this the AI treats every assignment as a generic scenario and the
+ * scenario dice can drift a SPACE_BATTLE into a diplomatic scene etc.
+ */
+function buildAssignmentTypeFrame(type: AssignmentType, department: string): string {
+  switch (type) {
+    case AssignmentType.SPACE_BATTLE: {
+      const role = BATTLE_ROLES[department] ?? 'The ship is under attack. Your department needs you at your station.';
+      return `
+### ASSIGNMENT TYPE FRAME — SPACE BATTLE (MANDATORY)
+This scenario MUST take place during ship-to-ship combat. The Enterprise is exchanging fire with one or more hostile vessels (or a hostile station/installation). Every beat unfolds on the bridge, in engineering, at a tactical station, in sickbay receiving casualties, etc. — NOT planetside, NOT in a conference room, NOT a peaceful negotiation.
+
+Station-specific situation for ${department}: ${role}
+
+If the scenario dice suggest a non-combat conflict (first contact, diplomatic impasse, moral dilemma), WEAVE that element INTO the battle (the species is the attacker; the moral dilemma is "fire on them or not"). Do not abandon the combat frame.
+`;
+    }
+    case AssignmentType.AWAY_MISSION:
+      return `
+### ASSIGNMENT TYPE FRAME — AWAY MISSION (MANDATORY)
+This scenario MUST take place off-ship — on a planet surface, derelict vessel, space station, or other away-team destination. The crewmember has beamed down / docked / EVA'd with an away team. Beats unfold in that alien environment. Communication with the Enterprise should feel constrained (comm badges, ship in orbit, etc.), not routine bridge chatter.
+`;
+    case AssignmentType.DIPLOMATIC:
+      return `
+### ASSIGNMENT TYPE FRAME — DIPLOMATIC EVENT (MANDATORY)
+This scenario MUST be social / diplomatic / political. No combat, no ship crisis. Settings: receptions, negotiations, first-contact protocol, state dinners, mediated disputes, formal inquiries. The challenge is navigating personalities, protocol, and words.
+`;
+    case AssignmentType.SHIP_CRISIS:
+      return `
+### ASSIGNMENT TYPE FRAME — SHIP CRISIS (MANDATORY)
+This scenario MUST be an internal Enterprise emergency — NOT combat with an external vessel, NOT an away mission. Examples: warp core instability, life-support failure on a deck, intruder/contamination alert, computer malfunction, medical outbreak. Time pressure is real. The ship itself (or people aboard) is in jeopardy.
+`;
+    case AssignmentType.HOLODECK:
+      return `
+### ASSIGNMENT TYPE FRAME — HOLODECK (MANDATORY)
+This scenario MUST take place inside the holodeck — a training exercise, recreation program, or personal simulation. Lower stakes than real combat. A holodeck malfunction twist is allowed and encouraged (safeties off, characters gaining awareness, program won't end, etc.) but the scene starts INSIDE the simulation.
+`;
+    case AssignmentType.DUTY:
+    default:
+      return `
+### ASSIGNMENT TYPE FRAME — DUTY ASSIGNMENT
+This is a routine duty shift event — a problem in the officer's department, a small interpersonal moment, a minor decision. Not an epic mission. Keep scope appropriately small.
+`;
+  }
+}
+
+function outcomeBandLabel(band: PreviousBeatOutcome['band']): string {
+  switch (band) {
+    case 'CRIT_SUCCESS': return 'CRITICAL SUCCESS — exceeded expectations';
+    case 'SUCCESS': return 'SUCCESS — the plan worked';
+    case 'PARTIAL': return 'PARTIAL SUCCESS — the plan worked at a cost';
+    case 'SILVER_LINING': return 'FAILURE WITH A SILVER LINING — the plan missed, but something useful emerged';
+    case 'FAILURE': return 'FAILURE — the plan did not work';
+    case 'CRIT_FAILURE': return 'CRITICAL FAILURE — the plan failed badly';
+  }
+}
+
+function outcomeBandGuidance(band: PreviousBeatOutcome['band']): string {
+  switch (band) {
+    case 'CRIT_SUCCESS': return 'The situation is better than expected — but the scenario is not over. Something new escalates or opens up.';
+    case 'SUCCESS': return 'The player\'s choice worked as intended. Continue the scenario forward from that clean resolution.';
+    case 'PARTIAL': return 'The cost of the partial win should shape the next beat — a complication, a loose thread, or a stakeholder now unhappy.';
+    case 'SILVER_LINING': return 'The primary objective was missed, but foreground the silver lining — what was learned, spotted, or gained. Continue forward from there.';
+    case 'FAILURE': return 'The previous approach failed. Show the fallout and force the player to adapt. Don\'t punish repeatedly — the failure already cost them.';
+    case 'CRIT_FAILURE': return 'Things went seriously wrong. Show the consequence (damage, casualty, lost trust, mission imperilment) and open a path to salvage or adapt.';
+  }
 }
 
 export function buildResolutionPrompt(
@@ -469,9 +592,10 @@ export function buildResolutionPrompt(
   cumulativeConsequences: string[],
 ): string {
   const deptHead = DEPARTMENT_HEADS[crew.department];
-  const beatsRecap = allBeats.map((b, i) =>
-    `BEAT ${i + 1}: ${b.narrative.replace(/\n+/g, ' ').slice(0, 300)}...\n  CHOSE: ${b.choiceText}`
-  ).join('\n\n');
+  const beatsRecap = allBeats.map((b, i) => {
+    const outcomeLine = b.outcomeBand ? `\n  OUTCOME: ${outcomeBandLabel(b.outcomeBand)}` : '';
+    return `BEAT ${i + 1}: ${b.narrative.replace(/\n+/g, ' ').slice(0, 300)}...\n  CHOSE: ${b.choiceText}${outcomeLine}`;
+  }).join('\n\n');
 
   const pn = pronounsFor(crew);
   return `You are writing the closing scene of a Star Trek TNG episode. This is prose fiction — write it as the last 2-3 paragraphs of a short story.

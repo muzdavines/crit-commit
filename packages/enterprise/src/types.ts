@@ -155,12 +155,155 @@ export function createDefaultRoster(): CrewRoster {
 
 // ── Narrative Types ──────────────────────────────────
 
+export type Difficulty = 'easy' | 'medium' | 'hard' | 'very_hard';
+
+export type OutcomeBand =
+  | 'CRIT_SUCCESS'
+  | 'SUCCESS'
+  | 'PARTIAL'
+  | 'SILVER_LINING'
+  | 'FAILURE'
+  | 'CRIT_FAILURE';
+
 export interface Choice {
   id: string;
   text: string;
   tags: string[];
+  /** Legacy: flat consequences, applied when skill-check branches are absent. */
+  consequences: string[];
+  /** Difficulty class. Maps to numeric DC in resolve-outcome. */
+  dc?: Difficulty;
+  /** Department skill referenced (e.g. 'Tactical'). null = no skill check, roll alone. */
+  skill?: string | null;
+  /** Reputation track this choice leans into (e.g. 'bold'). null = no rep bias. */
+  leans?: string | null;
+  /** NPC id involved — uses relationship for modifier. null = no NPC. */
+  involvesNpc?: string | null;
+  /** Per-band narrative text. If any is missing at resolve time, fall back to `text` + flat consequences. */
+  successText?: string;
+  successConsequences?: string[];
+  partialText?: string;
+  partialConsequences?: string[];
+  silverLiningText?: string;
+  silverLiningConsequences?: string[];
+  failureText?: string;
+  failureConsequences?: string[];
+}
+
+export interface PreviousBeatOutcome {
+  choiceId: string;
+  choiceText: string;
+  band: OutcomeBand;
+}
+
+// ── Space Battle Module ──────────────────────────────
+
+export type BattlePhase = 'approach' | 'contact' | 'climax' | 'aftermath';
+
+export interface BattleCardEffects {
+  /** Enemy hull damage (positive = damage dealt). */
+  enemyHull?: number;
+  /** Own shield delta (negative = shields damaged). */
+  shield?: number;
+  /** Own hull delta. */
+  hull?: number;
+  /** Crew casualties accrued (Medical/Security flavor). */
+  casualties?: number;
+  /** Carries a buff to the NEXT phase: extra crit chance or bonus damage. */
+  nextPhaseBuff?: { critBonus?: number; damageBonus?: number; label?: string };
+}
+
+export interface BattleCardOutcome {
+  text: string;
+  effects: BattleCardEffects;
+  /** Consequence codes applied via applyConsequences (same grammar as Choice). */
   consequences: string[];
 }
+
+export interface BattleCard {
+  id: string;
+  name: string;
+  department: Department;
+  /** Minimum skill level in the gating skill to unlock this card. */
+  tier: 1 | 2 | 3;
+  /** Which department skill this card uses for the resolution roll. */
+  skill: string;
+  /** Which phases this card can appear in. */
+  phases: BattlePhase[];
+  /** Base DC for the skill check. */
+  dc: Difficulty;
+  /** Reputation lean for the resolver. */
+  leans: string | null;
+  /** Flavor tag shown in logs. */
+  tags: string[];
+  /** Per-band narratives + effects. */
+  outcomes: {
+    success: BattleCardOutcome;
+    partial: BattleCardOutcome;
+    silverLining: BattleCardOutcome;
+    failure: BattleCardOutcome;
+  };
+}
+
+export interface BattleEnemy {
+  name: string;
+  classification: string;   // e.g. "Romulan Warbird"
+  description: string;      // one-line tactical blurb
+  hull: number;
+  hullMax: number;
+}
+
+export interface BattleDirectives {
+  approach: string;
+  contact: string;
+  climax: string;
+  aftermath: string;
+}
+
+export interface BattleLogEntry {
+  phase: BattlePhase;
+  cardName: string;
+  band: OutcomeBand;
+  margin: number;
+  narrative: string;
+  effectsApplied: BattleCardEffects;
+  consequences: string[];
+}
+
+export interface BattleState {
+  crewId: string;
+  department: Department;
+  enemy: BattleEnemy;
+  setting: string;           // e.g. "Neutral Zone, responding to distress call"
+  directives: BattleDirectives;
+
+  phase: BattlePhase;
+  phaseIndex: number;        // 0..3 mirrors BattlePhase order
+
+  shield: number;   shieldMax: number;
+  hull: number;     hullMax: number;
+  casualties: number;
+
+  /** Buffs applied to the NEXT phase's card resolution. Consumed once. */
+  pendingBuff: { critBonus: number; damageBonus: number; labels: string[] };
+
+  log: BattleLogEntry[];
+  startedAt: number;
+}
+
+export type BattleOutcomeStatus = 'victory' | 'disengage' | 'defeat' | 'in_progress';
+
+export interface BattleOutcome {
+  status: BattleOutcomeStatus;
+  /** Evaluation score delta applied at aftermath. */
+  evalDelta: number;
+  /** Consequence codes to run through applyConsequences. */
+  consequences: string[];
+  /** Short summary shown on the resolution screen. */
+  summary: string;
+}
+
+export const PHASE_ORDER: BattlePhase[] = ['approach', 'contact', 'climax', 'aftermath'];
 
 export interface ActiveScene {
   assignmentType: AssignmentType;
