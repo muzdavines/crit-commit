@@ -1,4 +1,4 @@
-import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HEADS } from '../types.js';
+import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HEADS, ScenarioDice } from '../types.js';
 import { getNPCsForDepartment } from './npc-database.js';
 import { buildSeasonContext } from './season-engine.js';
 
@@ -384,6 +384,7 @@ export function buildBeatPrompt(
   assignmentType: AssignmentType,
   beatNumber: number,
   previousBeats: PreviousBeat[],
+  scenarioDice?: ScenarioDice | null,
 ): string {
   const deptHead = DEPARTMENT_HEADS[crew.department];
   const recentTags = (narrative.recentChoiceTags ?? []).slice(-5);
@@ -403,6 +404,23 @@ export function buildBeatPrompt(
       ? 'Complicate things based on the previous choice. Raise the stakes. The situation should now be more complex or urgent.'
       : 'This is the climactic decision. The scenario reaches its critical moment. The next choice determines the outcome.';
 
+  const ingredientsSection = (beatNumber === 1 && scenarioDice)
+    ? `
+### SCENARIO INGREDIENTS — combine these into a fresh, original scene
+${scenarioDice.species ? `- Alien element: ${scenarioDice.species} (${scenarioDice.speciesTraits ?? 'characteristic behaviors'})` : '- No aliens — a human-crew situation'}
+- Core conflict: ${scenarioDice.conflictType} — ${scenarioDice.conflictDescription}
+- Setting: ${scenarioDice.setting}
+- Twist to work toward: ${scenarioDice.twist} — ${scenarioDice.twistDescription}
+- Stakes level: ${scenarioDice.stakesLevel} — ${scenarioDice.stakesDescription}
+- Tone: ${scenarioDice.tone}
+${scenarioDice.archetype ? `- Featured person involved: a ${scenarioDice.archetype} — ${scenarioDice.archetypeDescription}` : ''}
+
+Build an ORIGINAL scene weaving these ingredients together. This is NOT a retelling of any specific TNG episode —
+it's a fresh situation using these elements. Frame everything from ${crew.name}'s perspective as a junior ${crew.rank}
+in ${crew.department} (they may encounter the situation peripherally, assist with it, or be caught up in consequences).
+`
+    : '';
+
   return `## ASSIGNMENT BEAT ${beatNumber} OF 3 — ${assignmentType.replace(/_/g, ' ')}
 
 You are the game master for a Star Trek TNG RPG. Generate beat ${beatNumber} of a 3-beat scenario.
@@ -418,7 +436,7 @@ You are the game master for a Star Trek TNG RPG. Generate beat ${beatNumber} of 
 
 ### Previous beats in this scenario
 ${previousSection}
-
+${ingredientsSection}
 ### Instructions
 ${stageGuidance}
 

@@ -178,6 +178,21 @@ export interface CompletedAssignment {
   timestamp: number;
 }
 
+export interface ScenarioDice {
+  species: string | null;
+  speciesTraits: string | null;
+  conflictType: string;
+  conflictDescription: string;
+  setting: string;
+  twist: string;
+  twistDescription: string;
+  stakesLevel: string;
+  stakesDescription: string;
+  tone: string;
+  archetype: string | null;
+  archetypeDescription: string | null;
+}
+
 export interface NarrativeState {
   version: number;
   activeScene: ActiveScene | null;
@@ -192,6 +207,8 @@ export interface NarrativeState {
   personalArc: string;
   /** Personal arc progress notes */
   personalArcProgress: string[];
+  /** Recently rolled scenario dice — used to bias away from repetition. Keep last 10. */
+  recentRolls?: ScenarioDice[];
   lastSaved: number;
 }
 

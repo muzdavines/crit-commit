@@ -125,6 +125,7 @@ let pendingSceneError: string = ''; // Error message if generation failed
 
 // Multi-beat scenario state
 let currentScenarioType: string = '';
+let currentScenarioDice: any = null; // Dice rolled for the active scenario (shared across all beats + resolution)
 let scenarioBeats: Array<{ narrative: string; choiceText: string; tags: string[]; consequences: string[] }> = [];
 let activeBeat: any = null; // The current beat being played
 let resolutionText: string = '';
@@ -481,8 +482,9 @@ async function playReadyScene(): Promise<void> {
   crew.dutyCredits -= cost;
   await saveCrewData();
 
-  // Start the scenario
+  // Start the scenario — capture scenario dice rolled by the server on beat 1
   currentScenarioType = type;
+  currentScenarioDice = pendingSceneReady.scenarioDice ?? null;
   scenarioBeats = [];
   activeBeat = pendingSceneReady;
   pendingSceneReady = null;
@@ -679,6 +681,7 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
           crewId,
           beatNumber: currentBeat + 1,
           previousBeats: scenarioBeats,
+          scenarioDice: currentScenarioDice,
         }),
       });
       if (!res.ok) throw new Error('Generation failed');
@@ -898,6 +901,7 @@ function handleKey(e: KeyboardEvent): void {
       activeBeat = null;
       scenarioBeats = [];
       currentScenarioType = '';
+      currentScenarioDice = null;
       resolutionText = '';
       screen = { id: 'assignments' };
       renderAll();

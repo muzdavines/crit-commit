@@ -5,6 +5,7 @@ import { execFile } from 'child_process';
 import { resolvePath, SAVE_DIR, CREW_FILE } from '../constants.js';
 import { buildAssignmentPrompt, buildBeatPrompt, buildResolutionPrompt } from './scene-prompts.js';
 import { AssignmentType } from '../types.js';
+import { rollScenario } from './scenario-elements.js';
 
 const saveDir = resolvePath(SAVE_DIR);
 const NARRATIVE_FILE = 'narrative.json';
@@ -184,7 +185,7 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
-            const { assignmentType, crewId, beatNumber, previousBeats } = JSON.parse(body);
+            const { assignmentType, crewId, beatNumber, previousBeats, scenarioDice: providedDice } = JSON.parse(body);
             const crewRaw = readFile(CREW_FILE);
             const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
             const crew = roster.crew.find((c: any) => c.id === crewId);
@@ -196,7 +197,19 @@ export function enterpriseApiPlugin(): Plugin {
               stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
             };
 
-            const prompt = buildBeatPrompt(crew as any, narrative as any, assignmentType as AssignmentType, beatNumber, previousBeats || []);
+            // Roll scenario dice on beat 1 if not provided; pass through on later beats
+            const scenarioDice = providedDice ?? (beatNumber === 1
+              ? rollScenario(assignmentType as AssignmentType, narrative.recentRolls ?? [])
+              : null);
+
+            const prompt = buildBeatPrompt(
+              crew as any,
+              narrative as any,
+              assignmentType as AssignmentType,
+              beatNumber,
+              previousBeats || [],
+              scenarioDice,
+            );
             const response = await generateWithClaude(prompt);
             const scene = parseSceneResponse(response);
             if (!scene) {
@@ -210,6 +223,7 @@ export function enterpriseApiPlugin(): Plugin {
               beatNumber,
               narrative: scene.narrative,
               choices: scene.choices,
+              scenarioDice,  // Return to client so it can pass back for beats 2/3 + resolution
               generatedAt: Date.now(),
             }));
           } catch (e: any) {
