@@ -52,30 +52,33 @@ describe('Scene Prompts', () => {
     }
   });
 
-  it('buildBeatPrompt requests skill-check metadata per choice', () => {
+  it('buildBeatPrompt requests choice metadata (DC/SKILL/LEANS/INVOLVES_NPC)', () => {
     const prompt = buildBeatPrompt(crew, narrative, AssignmentType.DUTY, 1, []);
     expect(prompt).toContain('DC:');
     expect(prompt).toContain('SKILL:');
     expect(prompt).toContain('LEANS:');
     expect(prompt).toContain('INVOLVES_NPC:');
-    expect(prompt).toContain('SUCCESS:');
-    expect(prompt).toContain('PARTIAL:');
-    expect(prompt).toContain('SILVER_LINING:');
-    expect(prompt).toContain('FAILURE:');
     expect(prompt).toContain('Warp Systems');
+    // Feature 4: per-band narrative comes from /api/generate-outcome, not the beat prompt
+    expect(prompt).toContain('Outcome output format');
+    expect(prompt).toContain('CONSEQUENCES:');
   });
 
-  it('buildBeatPrompt injects previousOutcome guidance when provided', () => {
+  it('buildBeatPrompt beat 1 requests opening setup', () => {
+    const prompt = buildBeatPrompt(crew, narrative, AssignmentType.DUTY, 1, []);
+    expect(prompt).toContain('Beat 1 of 3');
+    expect(prompt).toContain('opening scene');
+  });
+
+  it('buildBeatPrompt beat 2 asks to complicate things', () => {
     const prompt = buildBeatPrompt(
       crew,
       narrative,
       AssignmentType.DUTY,
       2,
-      [{ narrative: 'prev', choiceText: 'did X', tags: ['bold'] }],
-      null,
-      { choiceId: 'A', choiceText: 'did X', band: 'PARTIAL' },
+      [],
     );
-    expect(prompt).toContain('PARTIAL SUCCESS');
-    expect(prompt).toContain('did X');
+    expect(prompt).toContain('Beat 2 of 3');
+    expect(prompt).toContain('Complicate');
   });
 });

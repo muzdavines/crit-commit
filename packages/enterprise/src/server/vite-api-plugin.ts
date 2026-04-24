@@ -4,7 +4,8 @@ import * as path from 'path';
 import { resolvePath, SAVE_DIR, CREW_FILE } from '../constants.js';
 import {
   buildAssignmentPrompt,
-  buildBeatMessages,
+  buildAssignmentSystem,
+  buildBeatUserTurn,
   buildResolutionMessages,
 } from './scene-prompts.js';
 import { AssignmentType } from '../types.js';
@@ -15,7 +16,8 @@ import {
   parseBattleIntro,
 } from './battle-prompts.js';
 import { initBattleState, drawHand, availableCards } from './battle-engine.js';
-import { generate } from './anthropic-client.js';
+import { generate, ConversationTurn } from './anthropic-client.js';
+import { buildOutcomeUserTurn, parseOutcomeResponse } from './outcome-prompts.js';
 
 const saveDir = resolvePath(SAVE_DIR);
 const NARRATIVE_FILE = 'narrative.json';
@@ -261,7 +263,11 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
-            const { assignmentType, crewId, beatNumber, previousBeats, scenarioDice: providedDice, previousBeatOutcome } = JSON.parse(body);
+            const {
+              assignmentType, crewId, beatNumber,
+              scenarioDice: providedDice,
+              history: providedHistory,
+            } = JSON.parse(body);
             const crewRaw = readFile(CREW_FILE);
             const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
             const crew = roster.crew.find((c: any) => c.id === crewId);
@@ -278,21 +284,24 @@ export function enterpriseApiPlugin(): Plugin {
               ? rollScenario(assignmentType as AssignmentType, narrative.recentRolls ?? [])
               : null);
 
-            const { system, user } = buildBeatMessages(
+            const system = buildAssignmentSystem(
               crew as any,
               narrative as any,
               assignmentType as AssignmentType,
-              beatNumber,
-              previousBeats || [],
               scenarioDice,
-              previousBeatOutcome || null,
             );
-            const response = await generateText(system, user);
-            const scene = parseSceneResponse(response);
+            const user = buildBeatUserTurn(beatNumber, scenarioDice);
+
+            const gen = await generate({
+              system,
+              messages: (providedHistory ?? []) as ConversationTurn[],
+              user,
+            });
+            const scene = parseSceneResponse(gen.text);
             if (!scene) {
-              console.error('[generate-beat] Parse failed. Raw response:', response.slice(0, 500));
+              console.error('[generate-beat] Parse failed. Raw response:', gen.text.slice(0, 500));
               res.statusCode = 500;
-              res.end(JSON.stringify({ error: 'Failed to parse beat response', raw: response.slice(0, 200) }));
+              res.end(JSON.stringify({ error: 'Failed to parse beat response', raw: gen.text.slice(0, 200) }));
               return;
             }
 
@@ -300,11 +309,84 @@ export function enterpriseApiPlugin(): Plugin {
               beatNumber,
               narrative: scene.narrative,
               choices: scene.choices,
-              scenarioDice,  // Return to client so it can pass back for beats 2/3 + resolution
+              scenarioDice,    // Return to client so it can pass back for beats 2/3 + resolution
+              history: gen.history,  // Updated conversation — client replays this on next call
+              via: gen.via,
+              elapsedMs: gen.elapsedMs,
               generatedAt: Date.now(),
             }));
           } catch (e: any) {
             console.error('[generate-beat] Error:', e);
+            res.statusCode = 500;
+            res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+          }
+        });
+      });
+
+      // Generate the outcome of a single choice (reactive — called after the player rolls)
+      server.middlewares.use('/api/generate-outcome', (req: any, res: any) => {
+        if (req.method === 'OPTIONS') {
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
+          res.setHeader('Access-Control-Allow-Headers', 'Content-Type');
+          res.end();
+          return;
+        }
+        if (req.method !== 'POST') {
+          res.statusCode = 405;
+          res.setHeader('Content-Type', 'application/json');
+          res.end('{"error":"POST only"}');
+          return;
+        }
+
+        let body = '';
+        req.on('data', (chunk: string) => body += chunk);
+        req.on('end', async () => {
+          res.setHeader('Content-Type', 'application/json');
+          res.setHeader('Access-Control-Allow-Origin', '*');
+          try {
+            const {
+              assignmentType, crewId,
+              scenarioDice, history: providedHistory,
+              choiceId, choiceText, band, margin, roll, factors,
+            } = JSON.parse(body);
+
+            const crewRaw = readFile(CREW_FILE);
+            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+            const crew = roster.crew.find((c: any) => c.id === crewId);
+            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+
+            const narrativeRaw = readFile(NARRATIVE_FILE);
+            const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
+              version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
+              stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
+            };
+
+            const system = buildAssignmentSystem(
+              crew as any,
+              narrative as any,
+              assignmentType as AssignmentType,
+              scenarioDice ?? null,
+            );
+            const user = buildOutcomeUserTurn({ choiceId, choiceText, band, margin, roll, factors });
+
+            const gen = await generate({
+              system,
+              messages: (providedHistory ?? []) as ConversationTurn[],
+              user,
+            });
+            const parsed = parseOutcomeResponse(gen.text);
+
+            res.end(JSON.stringify({
+              text: parsed.text,
+              consequences: parsed.consequences,
+              history: gen.history,
+              via: gen.via,
+              elapsedMs: gen.elapsedMs,
+              generatedAt: Date.now(),
+            }));
+          } catch (e: any) {
+            console.error('[generate-outcome] Error:', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
@@ -333,22 +415,56 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
-            const { assignmentType, crewId, allBeats, cumulativeConsequences } = JSON.parse(body);
+            const {
+              assignmentType, crewId, allBeats, cumulativeConsequences,
+              scenarioDice, history: providedHistory,
+            } = JSON.parse(body);
             const crewRaw = readFile(CREW_FILE);
             const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
             const crew = roster.crew.find((c: any) => c.id === crewId);
             if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            const { system, user } = buildResolutionMessages(
-              crew as any,
-              assignmentType as AssignmentType,
-              allBeats || [],
-              cumulativeConsequences || [],
-            );
-            const response = await generateText(system, user);
+            // If we have a running conversation history, use the cached assignment system
+            // and send a "write the resolution" user turn. Otherwise fall back to the
+            // single-shot resolution prompt for legacy callers that don't track history.
+            let system: string;
+            let user: string;
+            let messages: ConversationTurn[] = [];
+            if (providedHistory && providedHistory.length > 0) {
+              const narrativeRaw = readFile(NARRATIVE_FILE);
+              const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
+                version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
+                stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
+              };
+              system = buildAssignmentSystem(
+                crew as any,
+                narrative as any,
+                assignmentType as AssignmentType,
+                scenarioDice ?? null,
+              );
+              const consSummary = (cumulativeConsequences && cumulativeConsequences.length > 0)
+                ? cumulativeConsequences.join(', ')
+                : 'minimal';
+              user = `The scenario is complete. Write the closing resolution scene now — 150-200 words of prose that shows the quiet moment after everything settles. Reference the cumulative consequences (${consSummary}): weave them in organically (commendation → senior officer acknowledges it; reprimand → awkward debrief; reputation shifts → a moment reinforcing the trait; relationship shifts → a brief interaction). Begin directly with the prose. Do not acknowledge this prompt. Do not emit CONSEQUENCES or any other structured output — this is pure narrative.`;
+              messages = providedHistory as ConversationTurn[];
+            } else {
+              const built = buildResolutionMessages(
+                crew as any,
+                assignmentType as AssignmentType,
+                allBeats || [],
+                cumulativeConsequences || [],
+              );
+              system = built.system;
+              user = built.user;
+            }
+
+            const gen = await generate({ system, messages, user });
 
             res.end(JSON.stringify({
-              narrative: response.trim(),
+              narrative: gen.text.trim(),
+              history: gen.history,
+              via: gen.via,
+              elapsedMs: gen.elapsedMs,
               generatedAt: Date.now(),
             }));
           } catch (e: any) {

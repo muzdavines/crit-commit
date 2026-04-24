@@ -187,6 +187,11 @@ let resolutionText: string = '';
 let showNumericOdds = false; // Toggled by `?` key — shows band probabilities on each choice
 let lastBeatOutcome: { choiceId: string; choiceText: string; band: OutcomeBand } | null = null;
 
+// Running multi-turn conversation sent to the AI on every call for this assignment.
+// Starts empty; each /api/generate-beat and /api/generate-outcome returns an updated
+// history that replaces this. Cleared when assignment ends.
+let currentAssignmentHistory: Array<{ role: 'user' | 'assistant'; content: string }> = [];
+
 // ── Skill check resolution (browser port of server/resolve-outcome.ts) ─
 
 const DC_BY_DIFFICULTY: Record<string, number> = { easy: 5, medium: 10, hard: 15, very_hard: 20 };
@@ -254,6 +259,12 @@ function bandForMargin(margin: number): OutcomeBand {
 }
 
 function resolveChoice(crew: CrewMember, choice: Choice): { band: OutcomeBand; margin: number; factors: FactorBreakdown } {
+  const r = rollChoice(crew, choice);
+  return { band: r.band, margin: r.margin, factors: r.factors };
+}
+
+/** Same as resolveChoice but also returns the raw 2d10 value so the UI can show the dice. */
+function rollChoice(crew: CrewMember, choice: Choice): { band: OutcomeBand; margin: number; factors: FactorBreakdown; roll: number } {
   const factors = factorBreakdown(crew, choice);
   const d1 = 1 + Math.floor(Math.random() * 10);
   const d2 = 1 + Math.floor(Math.random() * 10);
@@ -263,7 +274,7 @@ function resolveChoice(crew: CrewMember, choice: Choice): { band: OutcomeBand; m
   let band: OutcomeBand = base;
   if (base === 'SUCCESS' && Math.random() < CRIT_SUCCESS_CHANCE) band = 'CRIT_SUCCESS';
   else if (base === 'FAILURE' && Math.random() < CRIT_FAILURE_CHANCE) band = 'CRIT_FAILURE';
-  return { band, margin, factors };
+  return { band, margin, factors, roll };
 }
 
 function branchFor(choice: Choice, band: OutcomeBand): { text: string; consequences: string[] } {
@@ -827,10 +838,18 @@ function startBackgroundGeneration(type: string): void {
 
   // Start the fetch and assign to pendingScene BEFORE re-rendering,
   // so renderAssignments sees pendingScene=truthy and shows the loading state
+  // Reset conversation history for this new assignment
+  currentAssignmentHistory = [];
+
   pendingScene = fetch(API + '/api/generate-beat', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ assignmentType: type, crewId, beatNumber: 1, previousBeats: [] }),
+    body: JSON.stringify({
+      assignmentType: type,
+      crewId,
+      beatNumber: 1,
+      history: [],
+    }),
   })
     .then(async res => {
       if (!res.ok) {
@@ -871,9 +890,10 @@ async function playReadyScene(): Promise<void> {
   crew.dutyCredits -= cost;
   await saveCrewData();
 
-  // Start the scenario — capture scenario dice rolled by the server on beat 1
+  // Start the scenario — capture scenario dice + conversation history rolled by the server on beat 1
   currentScenarioType = type;
   currentScenarioDice = pendingSceneReady.scenarioDice ?? null;
+  currentAssignmentHistory = pendingSceneReady.history ?? [];
   scenarioBeats = [];
   lastBeatOutcome = null;
   activeBeat = pendingSceneReady;
@@ -991,39 +1011,128 @@ function renderPlaying(el: HTMLElement): void {
 
 // ── Outcome banner ─────────────────────────────────
 
-async function showOutcomeBanner(
+/**
+ * Animate the dice roll in place of the choices. Shows the raw 2d10 sum first,
+ * then slides in each modifier one at a time, then the final margin + band.
+ * Ends leaving the band banner on screen (no dismiss required — the outcome
+ * text will stream in right after).
+ */
+async function showDiceAnimation(
+  roll: number,
   band: OutcomeBand,
   margin: number,
   factors: FactorBreakdown,
-  branchText: string,
 ): Promise<void> {
   const choicesEl = document.getElementById('choices-area');
   if (!choicesEl) return;
   choicesEl.style.display = 'flex';
+
+  // Build the modifier list — only the non-zero ones show
+  const mods: Array<{ label: string; value: number }> = [];
+  if (factors.skill.name) mods.push({ label: `${factors.skill.name} Lv ${factors.skill.level}`, value: factors.skill.bonus });
+  if (factors.reputation.bonus !== 0) mods.push({ label: `${factors.reputation.lean} rep`, value: factors.reputation.bonus });
+  if (factors.relationship.npcName && factors.relationship.bonus !== 0) {
+    mods.push({ label: factors.relationship.npcName, value: factors.relationship.bonus });
+  }
+  if (factors.rank.bonus !== 0) mods.push({ label: factors.rank.rank, value: factors.rank.bonus });
+  mods.push({ label: `${factors.difficulty.label.replace('_', ' ')} DC`, value: -factors.difficulty.dc });
+
+  // Initial shell — roll bubble, empty mod list, empty margin
   choicesEl.innerHTML = `
-    <div style="padding:14px;border:2px solid ${BAND_COLOR[band]};border-radius:10px;background:#0a0a0a">
-      <div style="color:${BAND_COLOR[band]};font-size:16px;font-weight:700;margin-bottom:6px">${BAND_LABEL[band]}</div>
-      <div style="color:#ccc;font-size:14px;margin-bottom:6px;line-height:1.5">${esc(branchText)}</div>
-      <div class="mono" style="color:#666;font-size:11px;margin-bottom:10px">roll margin ${margin >= 0 ? '+' : ''}${margin} · ${esc(factorSummary(factors))}</div>
-      <div style="color:var(--amber);font-size:12px;font-weight:600">Press [ENTER] or click to continue →</div>
+    <div id="dice-box" style="padding:14px;border:2px solid var(--ltblue);border-radius:10px;background:#0a0a0a">
+      <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
+        <div class="mono" style="font-size:13px;color:#888">ROLLING 2d10...</div>
+        <div id="dice-roll" class="mono" style="font-size:22px;font-weight:700;color:var(--gold);min-width:40px;text-align:center">?</div>
+      </div>
+      <div id="dice-mods" style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:#aaa"></div>
+      <div id="dice-margin" class="mono" style="margin-top:10px;font-size:14px;color:#666;min-height:18px"></div>
+      <div id="dice-band" style="margin-top:8px;min-height:26px"></div>
     </div>
   `;
 
-  // Update the footer hint so the key affordance is visible there too
-  const footerEl = document.getElementById('footer');
-  const prevFooter = footerEl?.innerHTML ?? '';
-  if (footerEl) {
-    footerEl.innerHTML = '<span class="key-hint">[ENTER] Continue</span>';
+  const rollEl = document.getElementById('dice-roll')!;
+  const modsEl = document.getElementById('dice-mods')!;
+  const marginEl = document.getElementById('dice-margin')!;
+  const bandEl = document.getElementById('dice-band')!;
+
+  // Spin the roll display briefly
+  for (let i = 0; i < 8; i++) {
+    rollEl.textContent = String(2 + Math.floor(Math.random() * 19));
+    await sleep(50);
+  }
+  rollEl.textContent = String(roll);
+
+  // Slide in each modifier
+  for (const m of mods) {
+    await sleep(180);
+    const sign = m.value >= 0 ? '+' : '';
+    const color = m.value > 0 ? '#7de27d' : m.value < 0 ? '#ff9e7d' : '#aaa';
+    const row = document.createElement('div');
+    row.innerHTML = `<span style="color:#aaa">${esc(m.label)}</span> <span class="mono" style="color:${color};font-weight:600">${sign}${m.value}</span>`;
+    modsEl.appendChild(row);
   }
 
-  // Wait for explicit Enter or click — no auto-dismiss, so the player can read
-  // the outcome at their own pace.
+  // Reveal final margin
+  await sleep(220);
+  const marginStr = margin >= 0 ? `+${margin}` : `${margin}`;
+  marginEl.innerHTML = `MARGIN: <span class="mono" style="color:var(--gold);font-weight:700;font-size:16px">${marginStr}</span>`;
+
+  // Reveal band
+  await sleep(280);
+  bandEl.innerHTML = `<span style="display:inline-block;padding:4px 10px;border:2px solid ${BAND_COLOR[band]};border-radius:16px;color:${BAND_COLOR[band]};font-weight:700;font-size:13px">${BAND_LABEL[band]}</span>`;
+  // Tint the box to match the band
+  const box = document.getElementById('dice-box');
+  if (box) box.style.borderColor = BAND_COLOR[band];
+
+  // Small pause so the band registers before the outcome text starts streaming in
+  await sleep(500);
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Type the AI-generated outcome text below the dice box, then wait for Enter/click
+ * before moving on.
+ */
+async function revealOutcomeText(
+  band: OutcomeBand,
+  margin: number,
+  factors: FactorBreakdown,
+  outcomeText: string,
+): Promise<void> {
+  const box = document.getElementById('dice-box');
+  if (!box) return;
+
+  // Append an outcome text region under the dice breakdown
+  const textWrap = document.createElement('div');
+  textWrap.style.cssText = 'margin-top:12px;padding-top:10px;border-top:1px solid #222;color:#ddd;font-size:14px;line-height:1.55;min-height:40px';
+  textWrap.id = 'outcome-text';
+  box.appendChild(textWrap);
+
+  // Type the outcome text (skippable with any key)
+  await typewrite(textWrap, outcomeText, 20);
+
+  // Margin/factor footer
+  const footer = document.createElement('div');
+  footer.className = 'mono';
+  footer.style.cssText = 'margin-top:10px;color:#666;font-size:11px';
+  footer.textContent = `roll margin ${margin >= 0 ? '+' : ''}${margin} · ${factorSummary(factors)}`;
+  box.appendChild(footer);
+
+  const continueHint = document.createElement('div');
+  continueHint.style.cssText = 'margin-top:8px;color:var(--amber);font-size:12px;font-weight:600';
+  continueHint.textContent = 'Press [ENTER] or click to continue →';
+  box.appendChild(continueHint);
+
+  const footerEl = document.getElementById('footer');
+  const prevFooter = footerEl?.innerHTML ?? '';
+  if (footerEl) footerEl.innerHTML = '<span class="key-hint">[ENTER] Continue</span>';
+
   await new Promise<void>((resolve) => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Enter') {
-        cleanup();
-        resolve();
-      }
+      if (e.key === 'Enter') { cleanup(); resolve(); }
     };
     const onClick = () => { cleanup(); resolve(); };
     const cleanup = () => {
@@ -1174,25 +1283,68 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
   const choice: Choice = activeBeat.choices[choiceIndex];
   if (!choice) return;
 
-  // Resolve the skill check — picks a band + the matching narrative branch
-  const { band, margin, factors } = resolveChoice(crew, choice);
-  const branch = branchFor(choice, band);
+  // Local roll — computes band + margin + factor breakdown. Pure math, no AI yet.
+  const { band, margin, factors, roll } = rollChoice(crew, choice);
   lastBeatOutcome = { choiceId: choice.id, choiceText: choice.text, band };
 
-  // Show the outcome banner in place of the choices, with the branch narrative
-  await showOutcomeBanner(band, margin, factors, branch.text);
+  // Show the visible dice animation (reveals roll + modifiers + band)
+  await showDiceAnimation(roll, band, margin, factors);
 
-  // Record this beat with the actual consequences that were applied
+  // Ask the AI to narrate the outcome, with the full running conversation history
+  const currentBeat = (screen as any).beatNumber || scenarioBeats.length + 1;
+  let outcomeText = '';
+  let outcomeConsequences: string[] = [];
+  try {
+    const res = await fetch(API + '/api/generate-outcome', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        assignmentType: currentScenarioType,
+        crewId,
+        scenarioDice: currentScenarioDice,
+        history: currentAssignmentHistory,
+        choiceId: choice.id,
+        choiceText: choice.text,
+        band,
+        margin,
+        roll,
+        factors,
+      }),
+    });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const b = await res.json();
+        if (b?.error) detail = b.error;
+      } catch { /* not json */ }
+      throw new Error(detail);
+    }
+    const data = await res.json();
+    outcomeText = data.text ?? '';
+    outcomeConsequences = data.consequences ?? [];
+    currentAssignmentHistory = data.history ?? currentAssignmentHistory;
+  } catch (err: any) {
+    console.error('[generate-outcome] failed:', err);
+    // Fallback to the pre-generated branch if the AI call fails, so the game doesn't stall.
+    const branch = branchFor(choice, band);
+    outcomeText = branch.text;
+    outcomeConsequences = branch.consequences;
+  }
+
+  // Reveal the AI-written outcome prose
+  await revealOutcomeText(band, margin, factors, outcomeText);
+
+  // Record this beat with the consequences that were actually applied
   scenarioBeats.push({
     narrative: activeBeat.narrative,
     choiceText: choice.text,
     tags: choice.tags,
-    consequences: branch.consequences,
+    consequences: outcomeConsequences,
     outcomeBand: band,
   });
 
-  // Apply consequences to crew immediately (so sidebar updates)
-  applyConsequences(crew, branch.consequences);
+  // Apply consequences to crew
+  applyConsequences(crew, outcomeConsequences);
 
   // Track tags in narrative recent
   narrativeData.recentChoiceTags.push(...choice.tags);
@@ -1201,10 +1353,8 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
   }
   await Promise.all([saveCrewData(), saveNarrativeData()]);
 
-  const currentBeat = (screen as any).beatNumber || scenarioBeats.length;
-
   if (currentBeat < 3) {
-    // Generate next beat
+    // Generate next beat — replay the running conversation
     screen = { id: 'generating-next' };
     renderAll();
 
@@ -1216,9 +1366,8 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
           assignmentType: currentScenarioType,
           crewId,
           beatNumber: currentBeat + 1,
-          previousBeats: scenarioBeats,
           scenarioDice: currentScenarioDice,
-          previousBeatOutcome: lastBeatOutcome,
+          history: currentAssignmentHistory,
         }),
       });
       if (!res.ok) {
@@ -1230,7 +1379,9 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
         } catch { /* not json */ }
         throw new Error(detail);
       }
-      activeBeat = await res.json();
+      const beat = await res.json();
+      activeBeat = beat;
+      currentAssignmentHistory = beat.history ?? currentAssignmentHistory;
       startPlayingBeat(currentBeat + 1);
     } catch (e: any) {
       console.error('[generate-next] failed:', e);
@@ -1254,11 +1405,14 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
           crewId,
           allBeats: scenarioBeats,
           cumulativeConsequences,
+          scenarioDice: currentScenarioDice,
+          history: currentAssignmentHistory,
         }),
       });
       if (!res.ok) throw new Error('Resolution generation failed');
       const data = await res.json();
       resolutionText = data.narrative;
+      currentAssignmentHistory = data.history ?? currentAssignmentHistory;
 
       // Increment assignment counter
       crew.assignmentsCompleted++;
@@ -1471,6 +1625,7 @@ function handleKey(e: KeyboardEvent): void {
       scenarioBeats = [];
       currentScenarioType = '';
       currentScenarioDice = null;
+      currentAssignmentHistory = [];
       lastBeatOutcome = null;
       resolutionText = '';
       // Battle-specific cleanup (safe if not in a battle)

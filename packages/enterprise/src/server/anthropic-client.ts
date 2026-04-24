@@ -14,10 +14,21 @@ function getClient(): Anthropic | null {
   return client;
 }
 
+export type ConversationRole = 'user' | 'assistant';
+export interface ConversationTurn {
+  role: ConversationRole;
+  content: string;
+}
+
 export interface GenerateInput {
   /** Stable content cached across subsequent calls in the same 5-min window. */
   system?: string;
-  /** Dynamic content that changes per call. */
+  /**
+   * Optional running conversation history. When provided, it is passed verbatim
+   * as the prior messages; `user` is appended as the newest user turn.
+   */
+  messages?: ConversationTurn[];
+  /** The new user turn for this call. Required. */
   user: string;
   /** Override model. Defaults to claude-sonnet-4-5. */
   model?: string;
@@ -31,6 +42,12 @@ export interface GenerateResult {
   text: string;
   via: 'api' | 'cli';
   elapsedMs: number;
+  /**
+   * Updated conversation history after this call — includes the new user turn
+   * and the model's assistant reply. Callers should store this and pass it
+   * back as `messages` on the next call to maintain context.
+   */
+  history: ConversationTurn[];
   /** Cache token counts from the API response, if available. */
   cache?: { created?: number; hit?: number };
 }
@@ -55,7 +72,17 @@ export async function generate(input: GenerateInput): Promise<GenerateResult> {
   }
 
   const text = await generateViaCli(input);
-  return { text, via: 'cli', elapsedMs: Date.now() - started };
+  const history = appendToHistory(input, text);
+  return { text, via: 'cli', elapsedMs: Date.now() - started, history };
+}
+
+function appendToHistory(input: GenerateInput, assistantText: string): ConversationTurn[] {
+  const prior = input.messages ?? [];
+  return [
+    ...prior,
+    { role: 'user', content: input.user },
+    { role: 'assistant', content: assistantText },
+  ];
 }
 
 // ── API path (with prompt caching) ────────────────────
@@ -77,11 +104,17 @@ async function generateViaApi(
       ]
     : undefined;
 
+  const prior = input.messages ?? [];
+  const messages: Anthropic.MessageParam[] = [
+    ...prior.map((m) => ({ role: m.role, content: m.content })),
+    { role: 'user' as const, content: input.user },
+  ];
+
   const response = await a.messages.create({
     model,
     max_tokens: maxTokens,
     system: systemBlocks,
-    messages: [{ role: 'user', content: input.user }],
+    messages,
   });
 
   // Concatenate any text blocks in the response
@@ -101,16 +134,28 @@ async function generateViaApi(
       ? ` [cache: +${cache.created ?? 0} created, ${cache.hit ?? 0} hit]`
       : '';
   console.log(
-    `[anthropic] API ${model} · in ${usage.input_tokens} / out ${usage.output_tokens}${cacheSummary}`,
+    `[anthropic] API ${model} · in ${usage.input_tokens} / out ${usage.output_tokens} · ${prior.length} prior turns${cacheSummary}`,
   );
 
-  return { text, via: 'api', cache };
+  const history = appendToHistory(input, text);
+  return { text, via: 'api', cache, history };
 }
 
 // ── CLI fallback ──────────────────────────────────────
 
 async function generateViaCli(input: GenerateInput): Promise<string> {
-  const fullPrompt = input.system ? `${input.system}\n\n${input.user}` : input.user;
+  // CLI is single-shot, so we flatten the history into one big prompt. Not ideal
+  // (no caching, no native conversation) but keeps fallback functional.
+  const history = input.messages ?? [];
+  const transcript = history
+    .map((m) => (m.role === 'user' ? `USER: ${m.content}` : `ASSISTANT: ${m.content}`))
+    .join('\n\n');
+  const parts = [
+    input.system && `SYSTEM:\n${input.system}`,
+    transcript && `PRIOR CONVERSATION:\n${transcript}`,
+    `USER:\n${input.user}`,
+  ].filter(Boolean);
+  const fullPrompt = parts.join('\n\n');
 
   return new Promise<string>((resolve, reject) => {
     const started = Date.now();
@@ -129,7 +174,7 @@ async function generateViaCli(input: GenerateInput): Promise<string> {
           if (stderr) console.error(`[claude-cli] stderr: ${stderr.slice(0, 500)}`);
           reject(new Error(`Claude CLI ${kind} after ${elapsed}s: ${error.message}`));
         } else {
-          console.log(`[claude-cli] generated in ${elapsed}s (${stdout.length} chars)`);
+          console.log(`[claude-cli] generated in ${elapsed}s (${stdout.length} chars, ${history.length} prior turns)`);
           resolve(stdout);
         }
       },
