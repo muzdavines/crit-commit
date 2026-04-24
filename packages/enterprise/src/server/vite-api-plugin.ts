@@ -15,7 +15,8 @@ import {
   buildBattleAftermathMessages,
   parseBattleIntro,
 } from './battle-prompts.js';
-import { initBattleState, drawHand, availableCards } from './battle-engine.js';
+import { initMatch, playCard, attack, activateHeroPower, endTurn, computeOutcome } from './battle-engine.js';
+import { runEnemyTurn } from './battle-ai.js';
 import { generate, ConversationTurn } from './anthropic-client.js';
 import { buildOutcomeUserTurn, parseOutcomeResponse } from './outcome-prompts.js';
 import {
@@ -579,10 +580,10 @@ export function enterpriseApiPlugin(): Plugin {
         });
       });
 
-      // ── Space Battle ──────────────────────────────────
-      // Start a battle: generate enemy + 4 phase directives via Claude, seed BattleState,
-      // return state + first-phase hand. The client runs the battle state machine locally
-      // and only calls back to the server for the aftermath narrative.
+      // ── Space Battle (Feature 5: Hearthstone-style CCG) ─────
+      // Start a battle: generate enemy description (Claude), pick an archetype,
+      // initialize MatchState, return to client. The client then drives play
+      // with /api/battle/action, receiving updated state each turn.
       server.middlewares.use('/api/battle/start', (req: any, res: any) => {
         if (req.method === 'OPTIONS') {
           res.setHeader('Access-Control-Allow-Origin', '*');
@@ -604,7 +605,7 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
-            const { crewId } = JSON.parse(body);
+            const { crewId, archetypeId: reqArchetype } = JSON.parse(body);
             const logCtx = logRequestStart('POST', '/api/battle/start', { crew: crewId });
             try {
               const crewRaw = readFile(CREW_FILE);
@@ -612,44 +613,28 @@ export function enterpriseApiPlugin(): Plugin {
               const crew = roster.crew.find((c: any) => c.id === crewId);
               if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-              // Roll scenario dice to flavor enemy/setting choice
+              // Pick an archetype (for now: the one requested or the only one we have)
+              const archetypeId = reqArchetype ?? 'romulan_warbird';
+
+              // Roll scenario dice to flavor setting
               const narrativeRaw = readFile(NARRATIVE_FILE);
               const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : { recentRolls: [] };
               const dice = rollScenario(AssignmentType.SPACE_BATTLE, narrative.recentRolls ?? []);
-              logStats(logCtx, 'rolled dice', {
-                species: dice.species ?? 'none',
+
+              const state = initMatch({
+                crew,
+                archetypeId,
                 setting: dice.setting,
-                tone: dice.tone,
               });
 
-              const { system, user } = buildBattleIntroMessages(crew, dice);
-              const response = await generateText(system, user);
-              const parsed = parseBattleIntro(response);
-              if (!parsed) {
-                logRequestError(logCtx, new Error('Failed to parse battle intro'), { raw: response.slice(0, 120) });
-                res.statusCode = 500;
-                res.end(JSON.stringify({ error: 'Failed to parse battle intro', raw: response.slice(0, 200) }));
-                return;
-              }
-
-              const state = initBattleState({
-                crewId,
-                department: crew.department,
-                enemy: parsed.enemy,
-                setting: parsed.setting,
-                directives: parsed.directives,
-              });
-
-              const hand = drawHand(crew, state.phase);
               logRequestEnd(logCtx, 200, {
-                enemy: parsed.enemy.classification,
-                phase: state.phase,
-                cards: hand.length,
+                enemy: state.enemy.heroName,
+                handSize: state.player.hand.length,
+                deckSize: state.player.deck.length,
               });
 
               res.end(JSON.stringify({
                 state,
-                hand,
                 scenarioDice: dice,
                 generatedAt: Date.now(),
               }));
@@ -666,8 +651,11 @@ export function enterpriseApiPlugin(): Plugin {
         });
       });
 
-      // Draw a fresh hand for the current phase (client calls this between phases).
-      server.middlewares.use('/api/battle/draw', (req: any, res: any) => {
+      // Apply a single player action: play_card / attack / hero_power / end_turn.
+      // When actionType is end_turn, the server also runs the enemy turn before responding.
+      // Request: { crewId, state, action: { type, ...params } }
+      // Response: { state, result }
+      server.middlewares.use('/api/battle/action', (req: any, res: any) => {
         if (req.method === 'OPTIONS') {
           res.setHeader('Access-Control-Allow-Origin', '*');
           res.setHeader('Access-Control-Allow-Methods', 'POST,OPTIONS');
@@ -684,27 +672,75 @@ export function enterpriseApiPlugin(): Plugin {
 
         let body = '';
         req.on('data', (chunk: string) => body += chunk);
-        req.on('end', () => {
+        req.on('end', async () => {
           res.setHeader('Content-Type', 'application/json');
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
-            const { crewId, phase } = JSON.parse(body);
-            const logCtx = logRequestStart('POST', '/api/battle/draw', { crew: crewId, phase });
+            const { crewId, state, action } = JSON.parse(body);
+            const logCtx = logRequestStart('POST', '/api/battle/action', {
+              crew: crewId, type: action?.type, turn: state?.turnNumber,
+            });
             try {
               const crewRaw = readFile(CREW_FILE);
               const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
               const crew = roster.crew.find((c: any) => c.id === crewId);
               if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
-              const hand = drawHand(crew, phase);
-              logRequestEnd(logCtx, 200, { cards: hand.length });
-              res.end(JSON.stringify({ hand }));
+
+              if (!state) {
+                logRequestError(logCtx, new Error('Missing state'));
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: 'Missing state in request body' }));
+                return;
+              }
+              if (state.status !== 'in_progress') {
+                logRequestError(logCtx, new Error('Match already ended'));
+                res.statusCode = 400;
+                res.end(JSON.stringify({ error: 'Match already ended', state }));
+                return;
+              }
+
+              let result: any = { ok: true };
+              switch (action.type) {
+                case 'play_card': {
+                  result = playCard({ state, side: 'player', cardIndex: action.cardIndex, target: action.target, crew });
+                  break;
+                }
+                case 'attack': {
+                  result = attack({ state, attackerSide: 'player', attackerId: action.attackerId, targetId: action.targetId });
+                  break;
+                }
+                case 'hero_power': {
+                  result = activateHeroPower({ state, side: 'player', target: action.target, crew });
+                  break;
+                }
+                case 'end_turn': {
+                  endTurn(state);
+                  // Now run the enemy turn
+                  runEnemyTurn(state);
+                  result = { ok: true };
+                  break;
+                }
+                default:
+                  result = { ok: false, error: 'unknown_action' };
+              }
+
+              logRequestEnd(logCtx, result.ok ? 200 : 400, {
+                ok: result.ok, error: result.error, status: state.status,
+                turn: state.turnNumber,
+              });
+
+              res.end(JSON.stringify({
+                state,
+                result,
+                generatedAt: Date.now(),
+              }));
             } catch (e: any) {
               logRequestError(logCtx, e);
               res.statusCode = 500;
               res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
             }
           } catch (e: any) {
-            console.error('[battle/draw] Error (pre-log):', e);
+            console.error('[battle/action] Error (pre-log):', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }

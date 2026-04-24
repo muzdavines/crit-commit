@@ -1,12 +1,11 @@
 import {
   BattleDirectives,
   BattleEnemy,
-  BattleLogEntry,
   BattleOutcome,
-  BattleState,
   CrewMember,
   DEPARTMENT_HEADS,
-  Department,
+  MatchLogEntry,
+  MatchState,
   ScenarioDice,
 } from '../types.js';
 import { pronounsFor } from './scene-prompts.js';
@@ -80,7 +79,7 @@ export function buildBattleIntroPrompt(
 /** Split-message variant. System = officer voice/rules; user = per-battle summary + log. */
 export function buildBattleAftermathMessages(
   crew: CrewMember,
-  state: BattleState,
+  state: MatchState,
   outcome: BattleOutcome,
 ): { system: string; user: string } {
   const pn = pronounsFor(crew);
@@ -97,17 +96,18 @@ ${crew.rank} ${crew.name}, ${pn.genderLabel}. ${crew.department} department, rep
 - Include a brief acknowledgment from ${deptHead} or the captain that fits the outcome (proud, grim, or disappointed).
 - WRITE THE SCENE. Do not acknowledge this prompt. Do not say "here is the aftermath" or anything meta. Begin directly with the prose — something like "The phaser whine faded and..." or "${crew.name} unclenched ${pn.possessiveAdj} hands from the console as..." Your entire response must be the narrative.`;
 
-  const logRecap = state.log
-    .map(
-      (e: BattleLogEntry) =>
-        `  - [${e.phase.toUpperCase()}] ${e.cardName} → ${bandLabel(e.band)}: ${e.narrative}`,
-    )
+  // Trim the log to key events — full logs can run 100+ lines
+  const keyEvents = state.log.filter((e) => ['play_minion', 'play_spell', 'attack', 'skill_check', 'hero_power', 'destroy', 'game_over'].includes(e.kind));
+  const logRecap = keyEvents
+    .slice(-30) // last 30 key events
+    .map((e: MatchLogEntry) => `  - [T${e.turn} ${e.side}] ${e.text}`)
     .join('\n');
 
   const statusLabel = {
     victory: 'VICTORY — enemy vessel disabled',
     disengage: 'DISENGAGED — we withdrew',
     defeat: 'DEFEAT — we took severe damage',
+    draw: 'MUTUAL DISENGAGE — both sides crippled',
     in_progress: 'INCONCLUSIVE',
   }[outcome.status];
 
@@ -118,13 +118,14 @@ ${crew.rank} ${crew.name}, ${pn.genderLabel}. ${crew.department} department, rep
       : 'Include a standard debrief.';
 
   const user = `### Battle summary
-Enemy: ${state.enemy.classification} — ${state.enemy.description}
+Enemy: ${state.enemy.heroName} (${state.enemyArchetype})
 Setting: ${state.setting}
 Outcome: ${statusLabel}
-Final ship status: shields ${state.shield}/${state.shieldMax}, hull ${state.hull}/${state.hullMax}, casualties ${state.casualties}
-Final enemy hull: ${state.enemy.hull}/${state.enemy.hullMax}
+Final player status: hull ${state.player.hull}/${state.player.hullMax}, armor ${state.player.armor}
+Final enemy status: hull ${state.enemy.hull}/${state.enemy.hullMax}
+Battle length: ${state.turnNumber} turns
 
-### Battle log
+### Battle log (key events, most recent)
 ${logRecap}
 
 ### Debrief tone for this battle
@@ -138,7 +139,7 @@ Now write the closing scene.`;
 /** @deprecated Use buildBattleAftermathMessages for prompt caching / API. */
 export function buildBattleAftermathPrompt(
   crew: CrewMember,
-  state: BattleState,
+  state: MatchState,
   outcome: BattleOutcome,
 ): string {
   const { system, user } = buildBattleAftermathMessages(crew, state, outcome);

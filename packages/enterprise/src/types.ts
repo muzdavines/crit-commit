@@ -305,6 +305,178 @@ export interface BattleOutcome {
 
 export const PHASE_ORDER: BattlePhase[] = ['approach', 'contact', 'climax', 'aftermath'];
 
+// ── Feature 5: Hearthstone-style CCG battle ──────────
+// These types coexist with the Feature-2 legacy battle types above during
+// the transition. Once Feature 5 lands end-to-end the old ones get removed.
+
+export type CardType = 'minion' | 'spell' | 'weapon';
+export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+export type Keyword = 'intercept' | 'shielded' | 'rapid_deploy';
+
+export type AbilityEffect =
+  | { kind: 'damage'; target: 'enemy_hero' | 'friendly_hero' | 'any_minion' | 'chosen_minion' | 'all_enemy_minions' | 'random_enemy_minion'; amount: number }
+  | { kind: 'heal'; target: 'friendly_hero' | 'friendly_minion' | 'chosen_minion' | 'all_friendly_minions'; amount: number }
+  | { kind: 'draw'; count: number }
+  | { kind: 'buff'; target: 'self' | 'friendly_minion' | 'all_friendly_minions'; attack?: number; health?: number }
+  | { kind: 'armor'; amount: number }
+  | { kind: 'gain_mana'; amount: number; thisTurnOnly?: boolean }
+  | { kind: 'destroy'; target: 'chosen_minion' | 'random_enemy_minion' }
+  | { kind: 'give_keyword'; target: 'self' | 'friendly_minion'; keyword: Keyword }
+  | { kind: 'summon'; cardId: string; count: number }
+  | { kind: 'compound'; effects: AbilityEffect[] };
+
+/**
+ * A single card definition — the template, not the in-play instance.
+ * All card instances in a match reference this template.
+ */
+export interface CCGCard {
+  id: string;
+  name: string;
+  type: CardType;
+  cost: number;                          // mana
+  department: Department | 'neutral';
+  tier: 1 | 2 | 3;                       // skill-level gate
+  text: string;                          // rules text shown on the card
+  flavor?: string;                       // italic one-liner
+  rarity: Rarity;
+
+  // Minion fields
+  attack?: number;
+  health?: number;
+  keywords?: Keyword[];
+  protocol?: AbilityEffect;              // battlecry (triggered when played)
+  lastWords?: AbilityEffect;             // deathrattle (triggered when destroyed)
+
+  // Spell fields
+  spell?: AbilityEffect;
+  /** True if the spell needs the caster to click a target on-board (minion). */
+  targeted?: boolean;
+
+  // Weapon fields
+  weaponAttack?: number;
+  weaponDurability?: number;
+
+  // Skill Check (subset of cards): rolls 1d20 on play, scales effect by band
+  skillCheck?: {
+    skill: string;                       // department skill name
+    dc: Difficulty;
+    leans?: string | null;
+    outcomes: Record<OutcomeBand, AbilityEffect>;
+  };
+
+  // Legendary NPC gating — deckbuilder filters based on crew.relationships
+  requiresRelationship?: {
+    npcId: string;
+    respect?: number;
+    trust?: number;
+    friendship?: number;
+  };
+}
+
+/** A minion instance on the board. */
+export interface BoardMinion {
+  instanceId: string;                    // unique per board entry
+  cardId: string;                        // points at the CCGCard template
+  name: string;                          // snapshot so we don't need the card for display
+  attack: number;                        // current (may be buffed)
+  health: number;
+  healthMax: number;
+  keywords: Keyword[];                   // may gain/lose during play
+  shieldedUsed: boolean;                 // divine shield consumed?
+  summoningSick: boolean;                // can't attack this turn (unless rapid_deploy)
+  attacksThisTurn: number;
+}
+
+export interface EquippedWeapon {
+  name: string;
+  attack: number;
+  durability: number;
+}
+
+export interface HeroPower {
+  id: string;
+  name: string;
+  cost: number;
+  text: string;
+  department: Department;
+  /** True if the power requires a target (e.g. "2 damage to any target"). */
+  targeted: boolean;
+  effect: AbilityEffect;
+}
+
+export type MatchStatus = 'in_progress' | 'victory' | 'defeat' | 'draw';
+
+export interface PlayerSide {
+  heroName: string;                      // "USS Enterprise" / "IRW Terix"
+  /** 'enemy' for the AI side; a Department for the player side. */
+  department: Department | 'enemy';
+  hull: number; hullMax: number;         // 30 starting
+  armor: number;                         // temp HP on top of hull
+  mana: number; maxMana: number;         // refreshed each turn; +1 maxMana per turn up to 10
+  bonusManaThisTurn: number;             // from Operations hero power etc.
+  deck: CCGCard[];                       // face-down
+  hand: CCGCard[];                       // max 10; overflow burns
+  board: BoardMinion[];                  // max 7
+  weapon: EquippedWeapon | null;
+  heroPower: HeroPower;
+  heroPowerUsedThisTurn: boolean;
+  fatigueDamage: number;                 // starts 0; each empty-deck draw adds +1 and deals that much
+}
+
+export type MatchLogKind =
+  | 'match_start'
+  | 'turn_start'
+  | 'draw'
+  | 'fatigue'
+  | 'play_minion'
+  | 'play_spell'
+  | 'equip_weapon'
+  | 'attack'
+  | 'hero_power'
+  | 'skill_check'
+  | 'effect'
+  | 'damage'
+  | 'destroy'
+  | 'game_over';
+
+export interface MatchLogEntry {
+  turn: number;
+  side: 'player' | 'enemy' | 'system';
+  kind: MatchLogKind;
+  text: string;                          // human-readable for the battle log panel
+  data?: any;                            // optional structured payload
+}
+
+export interface MatchState {
+  crewId: string;
+  player: PlayerSide;
+  enemy: PlayerSide;
+  turn: 'player' | 'enemy';
+  turnNumber: number;                    // starts at 1
+  status: MatchStatus;
+  enemyArchetype: string;                // e.g. "Romulan Warbird"
+  setting: string;                       // "Neutral Zone, responding to distress call"
+  log: MatchLogEntry[];
+  startedAt: number;
+}
+
+/** Archetype metadata used by the enemy AI to bias play. */
+export interface EnemyArchetype {
+  id: string;                            // 'romulan_warbird', etc.
+  name: string;                          // "Romulan Warbird"
+  description: string;                   // one-line flavor
+  heroPowerId: string;                   // from hero-powers.json
+  deckIds: string[];                     // 20 card ids from battle-decks.json
+  aiBias: {
+    /** Preference for attacking the enemy hero directly vs. trading. 0=always trade, 1=always face. */
+    faceAggression: number;
+    /** Preference for spells over minions. 0=minions only, 1=spells only. */
+    spellWeight: number;
+    /** Saves Intercept minions back to protect hero. 0=no, 1=always keeps them back. */
+    defensive: number;
+  };
+}
+
 export interface ActiveScene {
   assignmentType: AssignmentType;
   promptContext: string;

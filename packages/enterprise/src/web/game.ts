@@ -356,169 +356,116 @@ const BADGE_COLOR: Record<string, string> = {
 
 // ── Battle state (browser) ────────────────────────────
 
-type BattlePhase = 'approach' | 'contact' | 'climax' | 'aftermath';
-const BATTLE_PHASES: BattlePhase[] = ['approach', 'contact', 'climax', 'aftermath'];
+// Feature 5 CCG battle types (browser-side mirror of server/types.ts)
 
-interface BattleCardEffects {
-  enemyHull?: number;
-  shield?: number;
-  hull?: number;
-  casualties?: number;
-  nextPhaseBuff?: { critBonus?: number; damageBonus?: number; label?: string };
+type Keyword = 'intercept' | 'shielded' | 'rapid_deploy';
+type CardType = 'minion' | 'spell' | 'weapon';
+
+interface AbilityEffect {
+  kind: string;
+  // Discriminated union on the server — we treat it as opaque here and pass it
+  // along untouched when rendering card text. Logic lives server-side.
+  [key: string]: any;
 }
-interface BattleCardOutcome {
-  text: string;
-  effects: BattleCardEffects;
-  consequences: string[];
-}
-interface BattleCard {
+
+interface CCGCard {
   id: string;
   name: string;
+  type: CardType;
+  cost: number;
   department: string;
   tier: number;
-  skill: string;
-  phases: BattlePhase[];
-  dc: 'easy' | 'medium' | 'hard' | 'very_hard';
-  leans: string | null;
-  tags: string[];
-  outcomes: {
-    success: BattleCardOutcome;
-    partial: BattleCardOutcome;
-    silverLining: BattleCardOutcome;
-    failure: BattleCardOutcome;
-  };
+  text: string;
+  flavor?: string;
+  rarity: 'common' | 'rare' | 'epic' | 'legendary';
+  attack?: number;
+  health?: number;
+  keywords?: Keyword[];
+  protocol?: AbilityEffect;
+  lastWords?: AbilityEffect;
+  spell?: AbilityEffect;
+  targeted?: boolean;
+  weaponAttack?: number;
+  weaponDurability?: number;
+  skillCheck?: { skill: string; dc: string; leans?: string | null; outcomes: Record<string, AbilityEffect> };
+  requiresRelationship?: { npcId: string; respect?: number; trust?: number; friendship?: number };
 }
-interface BattleEnemy { name: string; classification: string; description: string; hull: number; hullMax: number; }
-interface BattleDirectives { approach: string; contact: string; climax: string; aftermath: string; }
-interface BattleLogEntry {
-  phase: BattlePhase; cardName: string; band: OutcomeBand; margin: number;
-  narrative: string; effectsApplied: BattleCardEffects; consequences: string[];
-}
-interface BattleState {
-  crewId: string; department: string;
-  enemy: BattleEnemy; setting: string; directives: BattleDirectives;
-  phase: BattlePhase; phaseIndex: number;
-  shield: number; shieldMax: number; hull: number; hullMax: number;
-  casualties: number;
-  pendingBuff: { critBonus: number; damageBonus: number; labels: string[] };
-  log: BattleLogEntry[]; startedAt: number;
-}
-type BattleStatus = 'victory' | 'disengage' | 'defeat' | 'in_progress';
-interface BattleOutcome { status: BattleStatus; evalDelta: number; consequences: string[]; summary: string; }
 
-let battleState: BattleState | null = null;
-let battleHand: BattleCard[] = [];
-let battleLastOutcome: { band: OutcomeBand; margin: number; narrative: string } | null = null;
+interface BoardMinion {
+  instanceId: string;
+  cardId: string;
+  name: string;
+  attack: number;
+  health: number;
+  healthMax: number;
+  keywords: Keyword[];
+  shieldedUsed: boolean;
+  summoningSick: boolean;
+  attacksThisTurn: number;
+}
+
+interface EquippedWeapon { name: string; attack: number; durability: number; }
+
+interface HeroPower {
+  id: string;
+  name: string;
+  cost: number;
+  text: string;
+  department: string;
+  targeted: boolean;
+  effect: AbilityEffect;
+}
+
+interface PlayerSide {
+  heroName: string;
+  department: string;
+  hull: number; hullMax: number;
+  armor: number;
+  mana: number; maxMana: number;
+  bonusManaThisTurn: number;
+  deck: CCGCard[];
+  hand: CCGCard[];
+  board: BoardMinion[];
+  weapon: EquippedWeapon | null;
+  heroPower: HeroPower;
+  heroPowerUsedThisTurn: boolean;
+  fatigueDamage: number;
+}
+
+type MatchStatus = 'in_progress' | 'victory' | 'defeat' | 'draw';
+
+interface MatchLogEntry {
+  turn: number;
+  side: 'player' | 'enemy' | 'system';
+  kind: string;
+  text: string;
+  data?: any;
+}
+
+interface MatchState {
+  crewId: string;
+  player: PlayerSide;
+  enemy: PlayerSide;
+  turn: 'player' | 'enemy';
+  turnNumber: number;
+  status: MatchStatus;
+  enemyArchetype: string;
+  setting: string;
+  log: MatchLogEntry[];
+  startedAt: number;
+}
+
+interface BattleOutcome { status: MatchStatus | 'disengage'; evalDelta: number; consequences: string[]; summary: string; }
+
+// ── Battle state (client-side) ───────────────────────
+
+let matchState: MatchState | null = null;
+let battleBusy = false;                        // waiting on a server action
+let selectedCardIndex: number | null = null;   // card in hand the player is trying to play
+let selectedMinionId: string | null = null;    // minion on board the player is trying to attack with
+let pickingHeroPower = false;                  // player is picking a target for their hero power
 let battleFinalOutcome: BattleOutcome | null = null;
 let battleAftermathText = '';
-
-// Card → Choice adapter (mirror of server/battle-engine cardToChoice)
-function battleCardToChoice(card: BattleCard): Choice {
-  return {
-    id: card.id,
-    text: card.name,
-    tags: card.tags ?? [],
-    consequences: [],
-    dc: card.dc,
-    skill: card.skill,
-    leans: card.leans,
-    involvesNpc: null,
-    successText: card.outcomes.success.text,
-    successConsequences: card.outcomes.success.consequences,
-    partialText: card.outcomes.partial.text,
-    partialConsequences: card.outcomes.partial.consequences,
-    silverLiningText: card.outcomes.silverLining.text,
-    silverLiningConsequences: card.outcomes.silverLining.consequences,
-    failureText: card.outcomes.failure.text,
-    failureConsequences: card.outcomes.failure.consequences,
-  };
-}
-
-function clamp(v: number, min: number, max: number): number { return Math.max(min, Math.min(max, v)); }
-
-function battleOutcomeForBand(card: BattleCard, band: OutcomeBand): BattleCardOutcome {
-  const amp = (b: BattleCardOutcome, s: number): BattleCardOutcome => ({
-    text: b.text,
-    effects: {
-      enemyHull: b.effects.enemyHull === undefined ? undefined : Math.round(b.effects.enemyHull * s),
-      shield: b.effects.shield === undefined ? undefined : Math.round(b.effects.shield * s),
-      hull: b.effects.hull === undefined ? undefined : Math.round(b.effects.hull * s),
-      casualties: b.effects.casualties === undefined ? undefined : Math.round(b.effects.casualties * s),
-      nextPhaseBuff: b.effects.nextPhaseBuff ? { ...b.effects.nextPhaseBuff } : undefined,
-    },
-    consequences: b.consequences.slice(),
-  });
-  switch (band) {
-    case 'CRIT_SUCCESS': return amp(card.outcomes.success, 1.5);
-    case 'SUCCESS': return card.outcomes.success;
-    case 'PARTIAL': return card.outcomes.partial;
-    case 'SILVER_LINING': return card.outcomes.silverLining;
-    case 'FAILURE': return card.outcomes.failure;
-    case 'CRIT_FAILURE': return amp(card.outcomes.failure, 1.5);
-  }
-}
-
-function battleApplyOutcome(state: BattleState, card: BattleCard, band: OutcomeBand): { text: string; consequences: string[]; effects: BattleCardEffects } {
-  const out = battleOutcomeForBand(card, band);
-  const effects: BattleCardEffects = { ...out.effects };
-  if (state.pendingBuff.damageBonus > 0 && (effects.enemyHull ?? 0) > 0) {
-    effects.enemyHull = (effects.enemyHull ?? 0) + state.pendingBuff.damageBonus;
-  }
-  state.enemy.hull = clamp(state.enemy.hull - (effects.enemyHull ?? 0), 0, state.enemy.hullMax);
-  state.shield = clamp(state.shield + (effects.shield ?? 0), 0, state.shieldMax);
-  if ((effects.hull ?? 0) < 0 && state.shield > 0) {
-    const hit = -(effects.hull ?? 0);
-    const absorbed = Math.min(state.shield, hit);
-    state.shield -= absorbed;
-    state.hull = clamp(state.hull - (hit - absorbed), 0, state.hullMax);
-  } else {
-    state.hull = clamp(state.hull + (effects.hull ?? 0), 0, state.hullMax);
-  }
-  state.casualties = Math.max(0, state.casualties + (effects.casualties ?? 0));
-  state.pendingBuff = { critBonus: 0, damageBonus: 0, labels: [] };
-  if (effects.nextPhaseBuff) {
-    state.pendingBuff = {
-      critBonus: effects.nextPhaseBuff.critBonus ?? 0,
-      damageBonus: effects.nextPhaseBuff.damageBonus ?? 0,
-      labels: effects.nextPhaseBuff.label ? [effects.nextPhaseBuff.label] : [],
-    };
-  }
-  return { text: out.text, consequences: out.consequences, effects };
-}
-
-function battleComputeOutcome(state: BattleState): BattleOutcome {
-  let status: BattleStatus;
-  if (state.hull <= 0) status = 'defeat';
-  else if (state.enemy.hull <= 0) status = 'victory';
-  else if (state.hull >= state.hullMax * 0.2) status = 'disengage';
-  else status = 'defeat';
-
-  let evalDelta = 0;
-  const consequences: string[] = [];
-  let summary = '';
-  switch (status) {
-    case 'victory': {
-      const remaining = (state.shield + state.hull) / (state.shieldMax + state.hullMax);
-      evalDelta = Math.round(5 + remaining * 10);
-      if (remaining > 0.5) consequences.push('commendation');
-      consequences.push('bold+1');
-      summary = `Enemy disabled. Hull ${state.hull}/${state.hullMax}. Casualties: ${state.casualties}.`;
-      break;
-    }
-    case 'disengage':
-      evalDelta = 2;
-      summary = `Disengaged. Hull ${state.hull}/${state.hullMax}. Casualties: ${state.casualties}.`;
-      break;
-    case 'defeat':
-      evalDelta = -8;
-      consequences.push('reprimand', 'cautious-1');
-      summary = `Severe damage. Hull ${state.hull}/${state.hullMax}. Casualties: ${state.casualties}.`;
-      break;
-    default: summary = 'Battle ended.';
-  }
-  if (state.casualties >= 5) evalDelta -= 3;
-  return { status, evalDelta, consequences, summary };
-}
 
 // ── Helpers ─────────────────────────────────────────
 
@@ -668,13 +615,7 @@ function renderFooter(): void {
     return;
   }
   if (screen.id === 'battle') {
-    const n = battleHand.length;
-    const pickKeys = n >= 3
-      ? '<span class="key-hint">[A] Card 1</span><span class="key-hint">[B] Card 2</span><span class="key-hint">[C] Card 3</span>'
-      : n === 2
-        ? '<span class="key-hint">[A] Card 1</span><span class="key-hint">[B] Card 2</span>'
-        : '<span class="key-hint">[A] Card 1</span>';
-    el.innerHTML = `${pickKeys}<span class="key-hint">[?] Toggle odds</span>`;
+    el.innerHTML = '<span class="key-hint">[click] Play card/attack</span><span class="key-hint">[Enter] End turn</span><span class="key-hint">[Esc] Cancel target</span>';
     return;
   }
   el.innerHTML = `
@@ -1618,16 +1559,19 @@ function handleKey(e: KeyboardEvent): void {
     return;
   }
 
-  // In battle screen, card picks
+  // In battle screen
   if (screen.id === 'battle') {
-    if (key === '?' || (e.shiftKey && key === '/')) {
-      showNumericOdds = !showNumericOdds;
+    if (key === 'escape') {
+      selectedCardIndex = null;
+      selectedMinionId = null;
+      pickingHeroPower = false;
       renderAll();
       return;
     }
-    if (key === 'a') { pickBattleCard(0); return; }
-    if (key === 'b') { pickBattleCard(1); return; }
-    if (key === 'c') { pickBattleCard(2); return; }
+    if (key === 'enter' && matchState && matchState.turn === 'player' && !battleBusy) {
+      doBattleAction({ type: 'end_turn' });
+      return;
+    }
     return;
   }
 
@@ -1644,9 +1588,11 @@ function handleKey(e: KeyboardEvent): void {
       lastBeatOutcome = null;
       resolutionText = '';
       // Battle-specific cleanup (safe if not in a battle)
-      battleState = null;
-      battleHand = [];
-      battleLastOutcome = null;
+      matchState = null;
+      selectedCardIndex = null;
+      selectedMinionId = null;
+      pickingHeroPower = false;
+      battleBusy = false;
       battleFinalOutcome = null;
       battleAftermathText = '';
       screen = { id: 'assignments' };
@@ -1707,7 +1653,7 @@ function handleKey(e: KeyboardEvent): void {
   console.log('[keydown] fell through all handlers');
 }
 
-// ── Battle flow ─────────────────────────────────────
+// ── Battle flow (Feature 5: CCG) ─────────────────────
 
 async function startBattle(): Promise<void> {
   if (!crew) return;
@@ -1730,191 +1676,407 @@ async function startBattle(): Promise<void> {
     });
     if (!res.ok) throw new Error(`Battle start failed: ${res.status}`);
     const data = await res.json();
-    battleState = data.state;
-    battleHand = data.hand;
-    battleLastOutcome = null;
+    matchState = data.state;
+    selectedCardIndex = null;
+    selectedMinionId = null;
+    pickingHeroPower = false;
+    battleBusy = false;
     battleFinalOutcome = null;
     battleAftermathText = '';
     screen = { id: 'battle' };
     renderAll();
   } catch (err: any) {
     console.error('[startBattle] error:', err);
-    alert('Failed to generate battle: ' + (err?.message ?? err));
-    // Refund credits on failure
+    alert('Failed to start battle: ' + (err?.message ?? err));
     if (crew) { crew.dutyCredits += cost; await saveCrewData(); renderSidebar(); }
     screen = { id: 'assignments' };
     renderAll();
   }
 }
 
+// ── Battle UI ────────────────────────────────────────
+
 function renderBattle(el: HTMLElement): void {
-  if (!battleState || !crew) {
+  if (!matchState || !crew) {
     el.innerHTML = '<div class="panel"><div class="panel-head">Battle</div><div class="panel-body"><div class="empty">NO BATTLE ACTIVE</div></div></div>';
     return;
   }
-  const s = battleState;
-  const phaseNum = s.phaseIndex + 1;
-  const phaseLabel = s.phase.toUpperCase();
+  const m = matchState;
+  const isPlayerTurn = m.turn === 'player' && m.status === 'in_progress';
+  const targetMode = selectedCardIndex !== null || selectedMinionId !== null || pickingHeroPower;
 
-  const bar = (cur: number, max: number, color: string) => {
+  // Hero/hull bar helper
+  const hpBar = (cur: number, max: number, color: string) => {
     const pct = Math.max(0, Math.min(100, Math.round((cur / max) * 100)));
-    return `<div class="rep-bar" style="flex:1;height:14px;border-color:${color}"><div class="rep-fill" style="width:${pct}%;background:${color}"></div></div>`;
+    return `<div class="rep-bar" style="width:120px;height:10px;border-color:${color}"><div class="rep-fill" style="width:${pct}%;background:${color}"></div></div>`;
   };
-  const deptHead = DEPARTMENT_HEAD_FOR[crew.department] ?? 'Bridge';
-  const directive = s.directives[s.phase];
 
-  const buffLine = s.pendingBuff.labels.length > 0
-    ? `<div class="mono" style="color:#ffd94a;font-size:11px;margin-top:4px">Carrying into this phase: ${esc(s.pendingBuff.labels.join(', '))}</div>`
-    : '';
-
-  const lastOutcomeBox = battleLastOutcome
-    ? `<div style="padding:8px;border:1px solid ${BAND_COLOR[battleLastOutcome.band]};border-radius:6px;margin-bottom:10px;background:#0a0a0a">
-        <div class="mono" style="color:${BAND_COLOR[battleLastOutcome.band]};font-size:11px;font-weight:600">${BAND_LABEL[battleLastOutcome.band]} · margin ${battleLastOutcome.margin >= 0 ? '+' : ''}${battleLastOutcome.margin}</div>
-        <div style="font-size:12px;color:#ccc;margin-top:2px">${esc(battleLastOutcome.narrative)}</div>
-      </div>`
-    : '';
-
-  const cardsHtml = battleHand.map((card, i) => {
-    const choice = battleCardToChoice(card);
-    const factors = factorBreakdown(crew!, choice);
-    const badge = badgeFor(factors.expectedMargin);
-    const summary = factorSummary(factors);
-    const keyLetter = ['A', 'B', 'C'][i];
-    const tierTag = `T${card.tier}`;
-    let oddsHtml = '';
-    if (showNumericOdds) {
-      const probs = bandProbabilities(crew!, choice, 1500);
-      const pct = (x: number) => `${Math.round(x * 100)}%`;
-      const win = probs.CRIT_SUCCESS + probs.SUCCESS;
-      oddsHtml = `<div class="mono" style="font-size:11px;color:#aaa;margin-top:4px">Success ${pct(win)} · Partial ${pct(probs.PARTIAL)} · Silver ${pct(probs.SILVER_LINING)} · Fail ${pct(probs.FAILURE + probs.CRIT_FAILURE)}</div>`;
-    } else {
-      oddsHtml = `<div style="font-size:11px;color:#999;margin-top:4px">${esc(summary)}</div>`;
-    }
+  // Hero header (top = enemy, bottom = player)
+  const heroHeader = (side: 'enemy' | 'player') => {
+    const s = side === 'player' ? m.player : m.enemy;
+    const isTurn = m.turn === side;
+    const color = side === 'enemy' ? '#ff6b6b' : '#7de27d';
+    const clickable = (side === 'enemy' && targetMode) || (side === 'player' && pickingHeroPower && s.heroPower.targeted);
+    const heroTargetId = side === 'player' ? 'player_hero' : 'enemy_hero';
     return `
-      <div class="choice-btn" data-card="${i}">
-        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
-          <span><span class="choice-key">[${keyLetter}]</span> ${esc(card.name)} <span class="mono" style="color:#666;font-size:10px">${tierTag}</span></span>
-          <span class="mono" style="color:${BADGE_COLOR[badge] ?? '#aaa'};font-size:11px;white-space:nowrap;border:1px solid ${BADGE_COLOR[badge] ?? '#555'};padding:2px 6px;border-radius:10px">${badge}</span>
+      <div class="hero-row" data-hero-target="${heroTargetId}" style="display:flex;align-items:center;gap:10px;padding:8px;background:#0a0a0a;border:2px solid ${isTurn ? 'var(--gold)' : '#222'};border-radius:8px;${clickable ? 'cursor:pointer;outline:2px dashed var(--amber)' : ''}">
+        <div class="mono" style="min-width:180px;font-weight:700;color:${color}">${esc(s.heroName)}${side === 'enemy' ? ` <span style="color:#888;font-size:11px">(${esc(m.enemyArchetype)})</span>` : ''}</div>
+        ${hpBar(s.hull, s.hullMax, color)}
+        <span class="mono" style="color:${color};min-width:60px">${s.hull}/${s.hullMax}${s.armor > 0 ? ` +${s.armor}🛡` : ''}</span>
+        <span class="mono" style="color:var(--ltblue);min-width:80px">Mana ${s.mana}/${s.maxMana}</span>
+        ${s.weapon ? `<span class="mono" style="color:var(--amber);font-size:11px">⚔${s.weapon.attack}/${s.weapon.durability}</span>` : ''}
+        <span class="mono" style="color:#888;font-size:11px">Hand ${s.hand.length} · Deck ${s.deck.length}</span>
+      </div>`;
+  };
+
+  // Minion on the board
+  const minionCard = (mm: BoardMinion, side: 'player' | 'enemy') => {
+    const isAttackable =
+      (side === 'enemy' && targetMode) ||
+      (side === 'player' && isPlayerTurn && !battleBusy && !targetMode && canMinionAttack(mm));
+    const isSelected = selectedMinionId === mm.instanceId;
+    const bgColor = mm.keywords.includes('intercept') ? '#1a1200' : '#0a0a0a';
+    const border = isSelected ? 'var(--gold)' : mm.keywords.includes('shielded') && !mm.shieldedUsed ? '#ffd94a' : (side === 'player' ? 'var(--ltblue)' : '#ff6b6b');
+    const kwIcons = mm.keywords.map(k => {
+      if (k === 'intercept') return '🛡️';
+      if (k === 'shielded') return mm.shieldedUsed ? '' : '✨';
+      if (k === 'rapid_deploy') return '⚡';
+      return '';
+    }).filter(Boolean).join('');
+    return `
+      <div class="minion-card" data-minion-id="${mm.instanceId}" data-side="${side}"
+        style="display:flex;flex-direction:column;align-items:center;min-width:100px;padding:6px;border:2px solid ${border};border-radius:8px;background:${bgColor};${isAttackable ? 'cursor:pointer' : ''};${mm.summoningSick && side === 'player' ? 'opacity:0.6' : ''}">
+        <div class="mono" style="font-size:11px;color:#ddd;font-weight:700;text-align:center;line-height:1.1;max-width:95px;overflow:hidden">${esc(mm.name)}${kwIcons ? ' ' + kwIcons : ''}</div>
+        <div style="display:flex;gap:10px;margin-top:4px">
+          <span class="mono" style="color:#ff9e7d;font-weight:700">⚔${mm.attack}</span>
+          <span class="mono" style="color:${mm.health === mm.healthMax ? '#7de27d' : '#ffd94a'};font-weight:700">♥${mm.health}</span>
         </div>
-        ${oddsHtml}
+      </div>`;
+  };
+
+  const enemyBoard = m.enemy.board.length > 0
+    ? `<div class="board-row" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:10px">${m.enemy.board.map(mm => minionCard(mm, 'enemy')).join('')}</div>`
+    : `<div style="text-align:center;padding:14px;color:#555;font-size:11px">(no enemy minions)</div>`;
+
+  const playerBoard = m.player.board.length > 0
+    ? `<div class="board-row" style="display:flex;gap:8px;flex-wrap:wrap;justify-content:center;padding:10px">${m.player.board.map(mm => minionCard(mm, 'player')).join('')}</div>`
+    : `<div style="text-align:center;padding:14px;color:#555;font-size:11px">(your board is empty)</div>`;
+
+  // Hand
+  const handCards = m.player.hand.map((card, i) => {
+    const canAfford = card.cost <= m.player.mana;
+    const selected = selectedCardIndex === i;
+    const disabled = !isPlayerTurn || battleBusy || !canAfford;
+    const cardColor = card.rarity === 'legendary' ? '#ffd94a' : card.rarity === 'epic' ? '#d0a9ff' : card.rarity === 'rare' ? '#7bc6ff' : '#ddd';
+    const typeIcon = card.type === 'minion' ? '🧍' : card.type === 'spell' ? '✨' : '⚔️';
+    const statsLine = card.type === 'minion'
+      ? `<span class="mono" style="color:#ff9e7d">⚔${card.attack ?? 0}</span> <span class="mono" style="color:#7de27d">♥${card.health ?? 0}</span>`
+      : card.type === 'weapon'
+        ? `<span class="mono" style="color:var(--amber)">⚔${card.weaponAttack}/${card.weaponDurability}</span>`
+        : '';
+    return `
+      <div class="hand-card" data-card-index="${i}"
+        style="display:flex;flex-direction:column;min-width:140px;max-width:160px;padding:8px;border:2px solid ${selected ? 'var(--gold)' : (canAfford ? cardColor : '#444')};border-radius:8px;background:#0a0a0a;${disabled ? 'opacity:0.55' : 'cursor:pointer'}">
+        <div style="display:flex;justify-content:space-between;align-items:center">
+          <span class="mono" style="color:var(--ltblue);font-weight:700">${card.cost}🔹</span>
+          <span>${typeIcon}</span>
+        </div>
+        <div class="mono" style="font-size:12px;color:${cardColor};font-weight:700;margin-top:2px">${esc(card.name)}</div>
+        <div style="margin-top:2px">${statsLine}</div>
+        <div style="font-size:10px;color:#aaa;margin-top:4px;line-height:1.25">${esc(card.text)}</div>
+        ${card.skillCheck ? `<div class="mono" style="font-size:9px;color:#ffd94a;margin-top:3px">🎲 ${esc(card.skillCheck.skill)} · ${esc(card.skillCheck.dc)}</div>` : ''}
       </div>`;
   }).join('');
 
+  // Hero power button
+  const hp = m.player.heroPower;
+  const hpDisabled = !isPlayerTurn || battleBusy || m.player.heroPowerUsedThisTurn || m.player.mana < hp.cost;
+  const heroPowerBtn = `
+    <div id="hero-power-btn" style="display:flex;flex-direction:column;padding:6px 10px;border:2px solid ${pickingHeroPower ? 'var(--gold)' : (hpDisabled ? '#444' : 'var(--purple)')};border-radius:8px;background:#0a0a0a;${hpDisabled ? 'opacity:0.55' : 'cursor:pointer'};min-width:140px">
+      <div style="display:flex;justify-content:space-between"><span class="mono" style="color:var(--ltblue);font-weight:700">${hp.cost}🔹</span><span style="font-size:11px;color:var(--purple)">HERO POWER</span></div>
+      <div class="mono" style="color:var(--purple);font-weight:700;font-size:13px">${esc(hp.name)}</div>
+      <div style="font-size:10px;color:#aaa;margin-top:2px">${esc(hp.text)}</div>
+    </div>`;
+
+  const endTurnBtn = `<div id="end-turn-btn" style="padding:12px 18px;background:${isPlayerTurn && !battleBusy ? 'var(--gold)' : '#333'};color:${isPlayerTurn && !battleBusy ? '#000' : '#666'};border-radius:8px;cursor:${isPlayerTurn && !battleBusy ? 'pointer' : 'not-allowed'};font-weight:700;text-align:center;min-width:120px">${isPlayerTurn ? (battleBusy ? 'WAITING...' : 'END TURN ⏎') : 'ENEMY TURN…'}</div>`;
+
+  const cancelTargetBtn = targetMode ? `<div id="cancel-target-btn" style="padding:8px 14px;background:#333;color:#ddd;border-radius:8px;cursor:pointer;font-size:12px">Cancel target (Esc)</div>` : '';
+
+  const targetHint = targetMode ? `<div style="color:var(--amber);font-size:12px;padding:4px 8px">🎯 Click a valid target (minion or hero) — or press Esc to cancel</div>` : '';
+
+  // Recent log (last 6 entries)
+  const recentLog = m.log.slice(-6).map(e => `
+    <div style="font-size:11px;color:${e.side === 'player' ? '#7de27d' : e.side === 'enemy' ? '#ff9e7d' : '#888'};padding:2px 0">
+      T${e.turn} · ${esc(e.text)}
+    </div>`).join('');
+
   el.innerHTML = `
     <div class="panel" style="border-color:#ff6b6b">
-      <div class="panel-head" style="background:#ff6b6b;color:#000">⚠ RED ALERT — ${esc(s.enemy.classification)}</div>
-      <div class="panel-body">
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-          <span class="detail-label" style="min-width:70px">Shields</span>
-          ${bar(s.shield, s.shieldMax, '#7bc6ff')}
-          <span class="mono" style="min-width:40px;text-align:right">${s.shield}</span>
+      <div class="panel-head" style="background:#ff6b6b;color:#000">⚠ RED ALERT — Turn ${m.turnNumber} · ${isPlayerTurn ? 'YOUR MOVE' : 'ENEMY MOVE'}</div>
+      <div class="panel-body" style="padding:0">
+        <div style="padding:10px">${heroHeader('enemy')}</div>
+        <div style="background:#050505">${enemyBoard}</div>
+        <div style="border-top:2px solid #222;border-bottom:2px solid #222;background:#000;padding:4px;text-align:center">
+          ${targetHint}${!targetMode ? '<div style="color:#444;font-size:10px">— midline —</div>' : ''}
         </div>
-        <div style="display:flex;gap:8px;align-items:center;margin-bottom:6px">
-          <span class="detail-label" style="min-width:70px">Hull</span>
-          ${bar(s.hull, s.hullMax, '#7de27d')}
-          <span class="mono" style="min-width:40px;text-align:right">${s.hull}</span>
+        <div style="background:#050505">${playerBoard}</div>
+        <div style="padding:10px">${heroHeader('player')}</div>
+        <div style="padding:10px;border-top:1px solid #222;display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+          ${heroPowerBtn}
+          ${endTurnBtn}
+          ${cancelTargetBtn}
         </div>
-        <div style="display:flex;gap:8px;align-items:center">
-          <span class="detail-label" style="min-width:70px">Enemy</span>
-          ${bar(s.enemy.hull, s.enemy.hullMax, '#ff6b6b')}
-          <span class="mono" style="min-width:40px;text-align:right">${s.enemy.hull}</span>
+        <div style="padding:10px;display:flex;gap:8px;overflow-x:auto">
+          ${handCards || '<div style="color:#555;font-size:11px;padding:14px">(hand empty)</div>'}
         </div>
-        ${s.casualties > 0 ? `<div class="mono" style="color:#ff9e7d;font-size:11px;margin-top:6px">Casualties: ${s.casualties}</div>` : ''}
-        ${buffLine}
       </div>
     </div>
 
-    <div class="panel" style="border-color:var(--amber);margin-top:10px">
-      <div class="panel-head" style="background:var(--amber);color:#000">PHASE ${phaseNum} OF 4 · ${esc(phaseLabel)}</div>
-      <div class="panel-body">
-        <div style="color:var(--gold);font-size:14px;margin-bottom:8px"><strong>${esc(deptHead)}:</strong> "${esc(directive)}"</div>
-        ${lastOutcomeBox}
-        <div style="color:var(--ltblue);font-size:12px;margin:8px 0 6px 0">YOUR STATION · ${esc(STATION_LABEL[crew.department] ?? crew.department)}</div>
-        <div class="choices" id="battle-cards-area" style="display:flex;flex-direction:column;gap:8px">${cardsHtml}</div>
-      </div>
+    <div class="panel" style="margin-top:8px;border-color:#333">
+      <div class="panel-head" style="background:#222;color:#aaa;font-size:11px">BATTLE LOG</div>
+      <div class="panel-body" style="padding:6px 10px;max-height:120px;overflow-y:auto">${recentLog}</div>
     </div>
   `;
 
-  document.querySelectorAll('#battle-cards-area .choice-btn').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const idx = parseInt((btn as HTMLElement).dataset.card!);
-      pickBattleCard(idx);
-    });
-  });
+  // Wire up interactions
+  wireBattleInteractions();
 }
 
-async function pickBattleCard(index: number): Promise<void> {
-  if (!battleState || !crew) return;
-  const card = battleHand[index];
-  if (!card) return;
+function canMinionAttack(m: BoardMinion): boolean {
+  if (m.attacksThisTurn >= 1) return false;
+  if (m.attack <= 0) return false;
+  if (m.summoningSick && !m.keywords.includes('rapid_deploy')) return false;
+  return true;
+}
 
-  const choice = battleCardToChoice(card);
-  const { band, margin } = resolveChoice(crew, choice);
-  const result = battleApplyOutcome(battleState, card, band);
-  battleLastOutcome = { band, margin, narrative: result.text };
+function wireBattleInteractions(): void {
+  // Card clicks in hand
+  document.querySelectorAll('.hand-card').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!matchState || battleBusy || matchState.turn !== 'player') return;
+      const idx = parseInt((el as HTMLElement).dataset.cardIndex!);
+      const card = matchState.player.hand[idx];
+      if (!card) return;
+      if (card.cost > matchState.player.mana) return;
 
-  // Append to battle log
-  battleState.log.push({
-    phase: battleState.phase,
-    cardName: card.name,
-    band,
-    margin,
-    narrative: result.text,
-    effectsApplied: result.effects,
-    consequences: result.consequences,
+      if (cardNeedsTarget(card)) {
+        // Enter target-picking mode
+        selectedCardIndex = idx;
+        selectedMinionId = null;
+        pickingHeroPower = false;
+        renderAll();
+      } else {
+        selectedCardIndex = idx;
+        await doBattleAction({ type: 'play_card', cardIndex: idx });
+        selectedCardIndex = null;
+      }
+    });
   });
 
-  // Apply crew-facing consequences (rep/skill/commendation/etc.)
-  applyConsequences(crew, result.consequences);
-  await saveCrewData();
-  renderSidebar();
+  // Minion clicks (friendly = select as attacker; enemy = target)
+  document.querySelectorAll('.minion-card').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!matchState || battleBusy) return;
+      const side = (el as HTMLElement).dataset.side as 'player' | 'enemy';
+      const id = (el as HTMLElement).dataset.minionId!;
+
+      // If a card is selected waiting for a target
+      if (selectedCardIndex !== null) {
+        await doBattleAction({ type: 'play_card', cardIndex: selectedCardIndex, target: id });
+        selectedCardIndex = null;
+        return;
+      }
+      // If hero power is picking target
+      if (pickingHeroPower) {
+        await doBattleAction({ type: 'hero_power', target: id });
+        pickingHeroPower = false;
+        return;
+      }
+      // If a minion is selected waiting for an attack target
+      if (selectedMinionId) {
+        if (side === 'enemy') {
+          await doBattleAction({ type: 'attack', attackerId: selectedMinionId, targetId: id });
+          selectedMinionId = null;
+        }
+        return;
+      }
+      // Otherwise, selecting a friendly minion as an attacker
+      if (side === 'player' && matchState.turn === 'player') {
+        const mm = matchState.player.board.find((x) => x.instanceId === id);
+        if (mm && canMinionAttack(mm)) {
+          selectedMinionId = id;
+          renderAll();
+        }
+      }
+    });
+  });
+
+  // Hero portraits (as targets during target-mode, or as attack target on own hero for heal hero-powers)
+  document.querySelectorAll('.hero-row').forEach((el) => {
+    el.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      if (!matchState || battleBusy) return;
+      const heroTargetId = (el as HTMLElement).dataset.heroTarget!;
+      // During target-picking
+      if (selectedCardIndex !== null) {
+        await doBattleAction({ type: 'play_card', cardIndex: selectedCardIndex, target: heroTargetId });
+        selectedCardIndex = null;
+        return;
+      }
+      if (pickingHeroPower) {
+        await doBattleAction({ type: 'hero_power', target: heroTargetId });
+        pickingHeroPower = false;
+        return;
+      }
+      if (selectedMinionId && heroTargetId === 'enemy_hero') {
+        await doBattleAction({ type: 'attack', attackerId: selectedMinionId, targetId: 'hero' });
+        selectedMinionId = null;
+      }
+    });
+  });
+
+  // Hero power button
+  const hpEl = document.getElementById('hero-power-btn');
+  if (hpEl) {
+    hpEl.addEventListener('click', async () => {
+      if (!matchState || battleBusy || matchState.turn !== 'player') return;
+      const hp = matchState.player.heroPower;
+      if (matchState.player.heroPowerUsedThisTurn) return;
+      if (matchState.player.mana < hp.cost) return;
+      if (hp.targeted) {
+        pickingHeroPower = true;
+        selectedCardIndex = null;
+        selectedMinionId = null;
+        renderAll();
+      } else {
+        await doBattleAction({ type: 'hero_power' });
+      }
+    });
+  }
+
+  // End turn
+  const etEl = document.getElementById('end-turn-btn');
+  if (etEl) {
+    etEl.addEventListener('click', async () => {
+      if (!matchState || battleBusy || matchState.turn !== 'player') return;
+      await doBattleAction({ type: 'end_turn' });
+    });
+  }
+
+  // Cancel target
+  const cancelEl = document.getElementById('cancel-target-btn');
+  if (cancelEl) {
+    cancelEl.addEventListener('click', () => {
+      selectedCardIndex = null;
+      selectedMinionId = null;
+      pickingHeroPower = false;
+      renderAll();
+    });
+  }
+}
+
+function cardNeedsTarget(card: CCGCard): boolean {
+  if (card.targeted) return true;
+  const anyNeedTarget = (e: AbilityEffect | undefined): boolean => {
+    if (!e) return false;
+    if (e.kind === 'compound') return (e.effects as AbilityEffect[]).some(anyNeedTarget);
+    if (e.kind === 'damage') return e.target === 'chosen_minion' || e.target === 'any_minion';
+    if (e.kind === 'heal') return e.target === 'chosen_minion' || e.target === 'friendly_minion';
+    if (e.kind === 'buff') return e.target === 'friendly_minion';
+    if (e.kind === 'destroy') return e.target === 'chosen_minion';
+    return false;
+  };
+  if (card.skillCheck) {
+    for (const effect of Object.values(card.skillCheck.outcomes)) if (anyNeedTarget(effect)) return true;
+  }
+  if (card.protocol && card.protocol.kind !== 'buff') {
+    if (anyNeedTarget(card.protocol)) return true;
+  }
+  if (card.protocol && card.protocol.kind === 'buff' && card.protocol.target === 'friendly_minion') return true;
+  if (card.spell && anyNeedTarget(card.spell)) return true;
+  return false;
+}
+
+interface BattleActionInput {
+  type: 'play_card' | 'attack' | 'hero_power' | 'end_turn';
+  cardIndex?: number;
+  target?: string;
+  attackerId?: string;
+  targetId?: string;
+}
+
+async function doBattleAction(action: BattleActionInput): Promise<void> {
+  if (!matchState || !crew || battleBusy) return;
+  battleBusy = true;
   renderAll();
 
-  // Brief pause so the outcome registers
-  await new Promise<void>((resolve) => setTimeout(resolve, 900));
-
-  // Check end conditions
-  if (battleState.hull <= 0 || battleState.enemy.hull <= 0) {
-    await finishBattle();
-    return;
-  }
-
-  // Advance phase
-  const nextIdx = battleState.phaseIndex + 1;
-  if (nextIdx >= BATTLE_PHASES.length) {
-    await finishBattle();
-    return;
-  }
-  battleState.phaseIndex = nextIdx;
-  battleState.phase = BATTLE_PHASES[nextIdx];
-
-  // Fetch next-phase hand
   try {
-    const res = await fetch(API + '/api/battle/draw', {
+    const res = await fetch(API + '/api/battle/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ crewId, phase: battleState.phase }),
+      body: JSON.stringify({ crewId, state: matchState, action }),
     });
+    if (!res.ok) {
+      let detail = `HTTP ${res.status}`;
+      try {
+        const b = await res.json();
+        if (b?.error) detail = b.error;
+      } catch { /* noop */ }
+      throw new Error(detail);
+    }
     const data = await res.json();
-    battleHand = data.hand || [];
+    matchState = data.state;
+    battleBusy = false;
+
+    // Apply any mid-battle consequences from the result (Skill Check cards can emit rep/skill deltas)
+    // For simplicity, we re-apply all CONSEQUENCES-tagged log entries since last action
+    // (Feature 5 v1: we only apply consequences at match end — skill check cards won't pollute crew.)
+
     renderAll();
-  } catch (err) {
-    console.error('[pickBattleCard] draw error', err);
-    battleHand = [];
+
+    // If match is over, transition to aftermath
+    if (matchState && matchState.status !== 'in_progress') {
+      await finishBattle();
+    }
+  } catch (err: any) {
+    console.error('[doBattleAction] failed:', err);
+    battleBusy = false;
+    alert(`Action failed: ${err?.message ?? err}`);
     renderAll();
   }
 }
 
 async function finishBattle(): Promise<void> {
-  if (!battleState || !crew || !narrativeData) return;
+  if (!matchState || !crew || !narrativeData) return;
 
-  battleFinalOutcome = battleComputeOutcome(battleState);
-  // Apply eval delta and any terminal consequences
-  crew.evaluationScore = Math.max(0, Math.min(100, crew.evaluationScore + battleFinalOutcome.evalDelta));
-  applyConsequences(crew, battleFinalOutcome.consequences);
+  // Compute final outcome (client-side mirror of server computeOutcome for simplicity)
+  const status = matchState.status;
+  let evalDelta = 0;
+  const consequences: string[] = [];
+  let summary = '';
+  if (status === 'victory') {
+    const remaining = (matchState.player.hull + matchState.player.armor) / matchState.player.hullMax;
+    evalDelta = Math.round(5 + remaining * 10);
+    if (remaining >= 0.5) consequences.push('commendation');
+    consequences.push('bold+1');
+    summary = `Victory vs ${matchState.enemyArchetype}. Hull ${matchState.player.hull}/${matchState.player.hullMax}, turn ${matchState.turnNumber}.`;
+  } else if (status === 'defeat') {
+    evalDelta = -8;
+    consequences.push('reprimand', 'cautious-1');
+    summary = `Defeat vs ${matchState.enemyArchetype}. Turn ${matchState.turnNumber}.`;
+  } else {
+    evalDelta = 2;
+    consequences.push('cautious+1');
+    summary = `Disengaged vs ${matchState.enemyArchetype}.`;
+  }
+  battleFinalOutcome = { status: status as any, evalDelta, consequences, summary };
+
+  crew.evaluationScore = Math.max(0, Math.min(100, crew.evaluationScore + evalDelta));
+  applyConsequences(crew, consequences);
   crew.assignmentsCompleted = (crew.assignmentsCompleted ?? 0) + 1;
 
-  // Fetch aftermath narrative
   screen = { id: 'generating-aftermath' };
   renderAll();
 
@@ -1922,7 +2084,7 @@ async function finishBattle(): Promise<void> {
     const res = await fetch(API + '/api/battle/aftermath', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ crewId, state: battleState, outcome: battleFinalOutcome }),
+      body: JSON.stringify({ crewId, state: matchState, outcome: battleFinalOutcome }),
     });
     const data = await res.json();
     battleAftermathText = data.narrative ?? '';
@@ -1931,26 +2093,19 @@ async function finishBattle(): Promise<void> {
     battleAftermathText = `The engagement ends. ${crew.name} reports to the debrief.`;
   }
 
-  // Log to mission-log and service-record
-  const statusLabel = {
-    victory: 'Victory',
-    disengage: 'Disengaged',
-    defeat: 'Defeated',
-    in_progress: 'Inconclusive',
-  }[battleFinalOutcome.status];
+  const statusLabel = { victory: 'Victory', defeat: 'Defeated', draw: 'Draw', in_progress: 'Inconclusive' }[status];
   narrativeData.completedAssignments.push({
     type: 'SPACE_BATTLE',
-    choiceMade: `${statusLabel} vs ${battleState.enemy.classification}`,
-    tags: [battleFinalOutcome.status, battleState.department],
-    consequences: battleFinalOutcome.consequences,
+    choiceMade: `${statusLabel} vs ${matchState.enemyArchetype}`,
+    tags: [status, matchState.player.department],
+    consequences,
     timestamp: Date.now(),
   });
-  narrativeData.stardateLog.push(`Stardate ${toStardate()} — ${statusLabel} vs ${battleState.enemy.classification}. ${battleFinalOutcome.summary}`);
+  narrativeData.stardateLog.push(`Stardate ${toStardate()} — ${statusLabel} vs ${matchState.enemyArchetype}. ${summary}`);
 
   await Promise.all([saveCrewData(), saveNarrativeData()]);
   renderSidebar();
 
-  // Render the battle resolution as an aftermath panel; reuse typewriter + resolution UI
   resolutionText = battleAftermathText;
   screen = { id: 'resolution', revealed: false };
   renderAll();
@@ -1959,11 +2114,11 @@ async function finishBattle(): Promise<void> {
 
 async function startBattleResolutionRender(): Promise<void> {
   const el = document.getElementById('main-content')!;
-  if (!battleFinalOutcome || !crew || !battleState) return;
+  if (!battleFinalOutcome || !crew) return;
   const statusColor =
     battleFinalOutcome.status === 'victory' ? '#7de27d' :
-    battleFinalOutcome.status === 'disengage' ? '#ffd94a' : '#ff6b6b';
-  const statusLabel = battleFinalOutcome.status.toUpperCase();
+    battleFinalOutcome.status === 'draw' ? '#ffd94a' : '#ff6b6b';
+  const statusLabel = String(battleFinalOutcome.status).toUpperCase();
   el.innerHTML = `
     <div class="panel" style="border-color:${statusColor}">
       <div class="panel-head" style="background:${statusColor};color:#000">BATTLE ${statusLabel}</div>
@@ -1987,7 +2142,6 @@ async function startBattleResolutionRender(): Promise<void> {
   renderFooter();
 }
 
-// Dept-head name lookup for battle directive display
 const DEPARTMENT_HEAD_FOR: Record<string, string> = {
   Engineering: 'Commander La Forge',
   Security: 'Lieutenant Commander Worf',

@@ -1,0 +1,145 @@
+{
+  "version": 1,
+  "notes": "Enemy archetype decks. Cards follow the same CCGCard schema. aiBias drives the AI's play heuristics. deckIds is a 20-card list (duplicates allowed for commons/rares).",
+  "cards": {
+    "rom-cloaked-scout": {
+      "id": "rom-cloaked-scout",
+      "name": "Cloaked Scout",
+      "type": "minion",
+      "cost": 1,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 1,
+      "health": 2,
+      "text": "A stealth probe vessel."
+    },
+    "rom-disruptor-volley": {
+      "id": "rom-disruptor-volley",
+      "name": "Disruptor Volley",
+      "type": "spell",
+      "cost": 1,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": true,
+      "text": "Deal 2 damage to any target.",
+      "spell": { "kind": "damage", "target": "any_minion", "amount": 2 }
+    },
+    "rom-centurion": {
+      "id": "rom-centurion",
+      "name": "Centurion",
+      "type": "minion",
+      "cost": 2,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 3,
+      "health": 2,
+      "text": "A Romulan ground soldier."
+    },
+    "rom-tal-shiar-agent": {
+      "id": "rom-tal-shiar-agent",
+      "name": "Tal Shiar Agent",
+      "type": "minion",
+      "cost": 3,
+      "department": "neutral",
+      "tier": 2,
+      "rarity": "rare",
+      "attack": 2,
+      "health": 3,
+      "protocol": { "kind": "draw", "count": 1 },
+      "text": "Protocol: Draw a card."
+    },
+    "rom-plasma-torpedo": {
+      "id": "rom-plasma-torpedo",
+      "name": "Plasma Torpedo",
+      "type": "spell",
+      "cost": 3,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Deal 4 damage to the enemy hero.",
+      "spell": { "kind": "damage", "target": "enemy_hero", "amount": 4 }
+    },
+    "rom-warbird-wing": {
+      "id": "rom-warbird-wing",
+      "name": "Warbird Wing",
+      "type": "minion",
+      "cost": 4,
+      "department": "neutral",
+      "tier": 2,
+      "rarity": "common",
+      "attack": 4,
+      "health": 3,
+      "text": "Flanking formation."
+    },
+    "rom-shield-breaker": {
+      "id": "rom-shield-breaker",
+      "name": "Shield Breaker",
+      "type": "spell",
+      "cost": 2,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Enemy hero loses all armor.",
+      "spell": { "kind": "damage", "target": "enemy_hero", "amount": 0 }
+    },
+    "rom-senator-vrax": {
+      "id": "rom-senator-vrax",
+      "name": "Senator Vrax",
+      "type": "minion",
+      "cost": 5,
+      "department": "neutral",
+      "tier": 2,
+      "rarity": "rare",
+      "attack": 4,
+      "health": 5,
+      "keywords": ["intercept"],
+      "text": "Intercept. A wily political operator."
+    },
+    "rom-decloaking-strike": {
+      "id": "rom-decloaking-strike",
+      "name": "Decloaking Strike",
+      "type": "spell",
+      "cost": 5,
+      "department": "neutral",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Deal 3 damage. Deal 3 more if you have 3+ cards in hand.",
+      "spell": { "kind": "damage", "target": "enemy_hero", "amount": 6 }
+    }
+  },
+  "archetypes": {
+    "romulan_warbird": {
+      "id": "romulan_warbird",
+      "name": "Romulan Warbird",
+      "description": "Stealth-capable vessel. Plasma torpedoes. Prefers to hit weaknesses.",
+      "heroPowerId": "hp_romulan_cloak",
+      "deckIds": [
+        "rom-cloaked-scout", "rom-cloaked-scout",
+        "rom-disruptor-volley", "rom-disruptor-volley",
+        "rom-centurion", "rom-centurion",
+        "rom-shield-breaker",
+        "rom-tal-shiar-agent", "rom-tal-shiar-agent",
+        "rom-plasma-torpedo", "rom-plasma-torpedo",
+        "rom-warbird-wing", "rom-warbird-wing",
+        "rom-senator-vrax",
+        "rom-decloaking-strike",
+        "rom-disruptor-volley",
+        "rom-centurion",
+        "rom-warbird-wing",
+        "rom-plasma-torpedo",
+        "rom-senator-vrax"
+      ],
+      "aiBias": {
+        "faceAggression": 0.3,
+        "spellWeight": 0.5,
+        "defensive": 0.4
+      }
+    }
+  }
+}

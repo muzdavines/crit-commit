@@ -1,594 +1,379 @@
 {
-  "version": 1,
-  "notes": "Battle cards per department. Each card has tier (skill level needed), phase filters, per-band narrative + effects. Effects: enemyHull = damage dealt, shield/hull = own ship delta (negative = damage taken), casualties = crew losses, nextPhaseBuff = buff consumed next phase.",
+  "version": 2,
+  "notes": "Feature 5 CCG card pool. Cards are referenced by id. `department` = Security/Engineering/Science/Medical/Operations/Flight Control/neutral. Tier gates by department-skill level (T1 always, T2 at skill >= 2, T3 at skill >= 4). Deckbuilder filters by department + tier + relationship gates, picks 20.",
+  "cards": {
+    "sec-tactical-ensign": {
+      "id": "sec-tactical-ensign",
+      "name": "Tactical Ensign",
+      "type": "minion",
+      "cost": 1,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 1,
+      "health": 2,
+      "text": "A junior officer from tactical, eager to prove themselves."
+    },
+    "sec-security-detail": {
+      "id": "sec-security-detail",
+      "name": "Security Detail",
+      "type": "minion",
+      "cost": 2,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 2,
+      "health": 3,
+      "text": "Standard phaser-armed team."
+    },
+    "sec-hand-phaser": {
+      "id": "sec-hand-phaser",
+      "name": "Hand Phaser",
+      "type": "spell",
+      "cost": 1,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": true,
+      "text": "Deal 2 damage to any target.",
+      "spell": { "kind": "damage", "target": "any_minion", "amount": 2 }
+    },
+    "sec-stun-blast": {
+      "id": "sec-stun-blast",
+      "name": "Stun Blast",
+      "type": "spell",
+      "cost": 2,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": true,
+      "text": "Deal 3 damage to a minion.",
+      "spell": { "kind": "damage", "target": "chosen_minion", "amount": 3 }
+    },
+    "sec-perimeter-sweep": {
+      "id": "sec-perimeter-sweep",
+      "name": "Perimeter Sweep",
+      "type": "spell",
+      "cost": 3,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Deal 1 damage to all enemy minions.",
+      "spell": { "kind": "damage", "target": "all_enemy_minions", "amount": 1 }
+    },
+    "sec-breaching-team": {
+      "id": "sec-breaching-team",
+      "name": "Breaching Team",
+      "type": "minion",
+      "cost": 3,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "rare",
+      "attack": 4,
+      "health": 2,
+      "keywords": ["rapid_deploy"],
+      "text": "Rapid Deploy. Hits hard, falls fast."
+    },
+    "sec-tactical-officer": {
+      "id": "sec-tactical-officer",
+      "name": "Tactical Officer",
+      "type": "minion",
+      "cost": 3,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "common",
+      "attack": 2,
+      "health": 4,
+      "keywords": ["intercept"],
+      "text": "Intercept. Stands between the enemy and the bridge."
+    },
+    "sec-phaser-bank": {
+      "id": "sec-phaser-bank",
+      "name": "Phaser Bank",
+      "type": "weapon",
+      "cost": 3,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "rare",
+      "weaponAttack": 3,
+      "weaponDurability": 2,
+      "text": "The Enterprise can attack. 3 attack, 2 durability."
+    },
+    "sec-focused-phaser": {
+      "id": "sec-focused-phaser",
+      "name": "Focused Phaser Burst",
+      "type": "spell",
+      "cost": 3,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Skill Check (Tactical, hard). CRIT: 8 damage + destroy a random enemy minion. SUCCESS: 5. PARTIAL: 3. SILVER: 2 + draw. FAIL: 1. CRIT FAIL: 2 self-damage.",
+      "skillCheck": {
+        "skill": "Tactical",
+        "dc": "hard",
+        "leans": "bold",
+        "outcomes": {
+          "CRIT_SUCCESS": { "kind": "compound", "effects": [
+            { "kind": "damage", "target": "enemy_hero", "amount": 8 },
+            { "kind": "destroy", "target": "random_enemy_minion" }
+          ]},
+          "SUCCESS": { "kind": "damage", "target": "enemy_hero", "amount": 5 },
+          "PARTIAL": { "kind": "damage", "target": "enemy_hero", "amount": 3 },
+          "SILVER_LINING": { "kind": "compound", "effects": [
+            { "kind": "damage", "target": "enemy_hero", "amount": 2 },
+            { "kind": "draw", "count": 1 }
+          ]},
+          "FAILURE": { "kind": "damage", "target": "enemy_hero", "amount": 1 },
+          "CRIT_FAILURE": { "kind": "damage", "target": "friendly_hero", "amount": 2 }
+        }
+      }
+    },
+    "sec-assault-squad": {
+      "id": "sec-assault-squad",
+      "name": "Assault Squad",
+      "type": "minion",
+      "cost": 4,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "common",
+      "attack": 4,
+      "health": 4,
+      "text": "Standard strike force."
+    },
+    "sec-torpedo-volley": {
+      "id": "sec-torpedo-volley",
+      "name": "Torpedo Volley",
+      "type": "spell",
+      "cost": 4,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Deal 4 damage split randomly across enemies.",
+      "spell": { "kind": "compound", "effects": [
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 },
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 },
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 },
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 }
+      ]}
+    },
+    "sec-chief-of-security": {
+      "id": "sec-chief-of-security",
+      "name": "Chief of Security",
+      "type": "minion",
+      "cost": 5,
+      "department": "Security",
+      "tier": 3,
+      "rarity": "rare",
+      "attack": 5,
+      "health": 5,
+      "keywords": ["intercept"],
+      "text": "Intercept. A seasoned officer who has seen every kind of fight."
+    },
+    "sec-quantum-torpedo": {
+      "id": "sec-quantum-torpedo",
+      "name": "Quantum Torpedo",
+      "type": "spell",
+      "cost": 5,
+      "department": "Security",
+      "tier": 3,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Deal 6 damage to the enemy hero.",
+      "spell": { "kind": "damage", "target": "enemy_hero", "amount": 6 }
+    },
+    "sec-precision-targeting": {
+      "id": "sec-precision-targeting",
+      "name": "Precision Targeting",
+      "type": "spell",
+      "cost": 2,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Skill Check (Tactical, medium). CRIT: destroy an enemy minion. SUCCESS: 4 damage to any. PARTIAL: 2 damage. SILVER: 1 damage + draw. FAIL: nothing. CRIT FAIL: 1 self-damage.",
+      "skillCheck": {
+        "skill": "Tactical",
+        "dc": "medium",
+        "leans": "byTheBook",
+        "outcomes": {
+          "CRIT_SUCCESS": { "kind": "destroy", "target": "random_enemy_minion" },
+          "SUCCESS": { "kind": "damage", "target": "enemy_hero", "amount": 4 },
+          "PARTIAL": { "kind": "damage", "target": "enemy_hero", "amount": 2 },
+          "SILVER_LINING": { "kind": "compound", "effects": [
+            { "kind": "damage", "target": "enemy_hero", "amount": 1 },
+            { "kind": "draw", "count": 1 }
+          ]},
+          "FAILURE": { "kind": "damage", "target": "enemy_hero", "amount": 0 },
+          "CRIT_FAILURE": { "kind": "damage", "target": "friendly_hero", "amount": 1 }
+        }
+      }
+    },
+    "sec-worf": {
+      "id": "sec-worf",
+      "name": "Worf, Chief of Security",
+      "type": "minion",
+      "cost": 5,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "legendary",
+      "attack": 6,
+      "health": 5,
+      "keywords": ["intercept"],
+      "text": "Intercept. The Klingon warrior at tactical.",
+      "flavor": "\"Today is a good day to fight.\"",
+      "requiresRelationship": { "npcId": "worf", "respect": 5 }
+    },
+    "neutral-ten-forward-crowd": {
+      "id": "neutral-ten-forward-crowd",
+      "name": "Ten-Forward Regulars",
+      "type": "minion",
+      "cost": 1,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 1,
+      "health": 1,
+      "protocol": { "kind": "draw", "count": 1 },
+      "text": "Protocol: Draw a card."
+    },
+    "neutral-ensign-runabout": {
+      "id": "neutral-ensign-runabout",
+      "name": "Eager Ensign",
+      "type": "minion",
+      "cost": 2,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 2,
+      "health": 2,
+      "text": "A by-the-book junior officer."
+    },
+    "neutral-structural-reinforcement": {
+      "id": "neutral-structural-reinforcement",
+      "name": "Structural Reinforcement",
+      "type": "spell",
+      "cost": 2,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Gain 4 Armor.",
+      "spell": { "kind": "armor", "amount": 4 }
+    },
+    "neutral-red-alert": {
+      "id": "neutral-red-alert",
+      "name": "Red Alert",
+      "type": "spell",
+      "cost": 2,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Give all friendly minions +1 Attack.",
+      "spell": { "kind": "buff", "target": "all_friendly_minions", "attack": 1 }
+    },
+    "eng-repair-team": {
+      "id": "eng-repair-team",
+      "name": "Repair Team",
+      "type": "minion",
+      "cost": 2,
+      "department": "Engineering",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 1,
+      "health": 3,
+      "protocol": { "kind": "heal", "target": "friendly_hero", "amount": 2 },
+      "text": "Protocol: Restore 2 Hull to the Enterprise."
+    },
+    "eng-shield-harmonics": {
+      "id": "eng-shield-harmonics",
+      "name": "Shield Harmonics",
+      "type": "spell",
+      "cost": 3,
+      "department": "Engineering",
+      "tier": 1,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Gain 6 Armor.",
+      "spell": { "kind": "armor", "amount": 6 }
+    },
+    "eng-patch-hull": {
+      "id": "eng-patch-hull",
+      "name": "Patch Hull",
+      "type": "spell",
+      "cost": 1,
+      "department": "Engineering",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Restore 3 Hull to the Enterprise.",
+      "spell": { "kind": "heal", "target": "friendly_hero", "amount": 3 }
+    },
+    "eng-structural-field": {
+      "id": "eng-structural-field",
+      "name": "Structural Integrity Field",
+      "type": "minion",
+      "cost": 4,
+      "department": "Engineering",
+      "tier": 2,
+      "rarity": "rare",
+      "attack": 2,
+      "health": 6,
+      "keywords": ["intercept"],
+      "text": "Intercept. Hardens the hull against incoming fire."
+    },
+    "eng-laforge": {
+      "id": "eng-laforge",
+      "name": "Lt. Cdr. La Forge",
+      "type": "minion",
+      "cost": 4,
+      "department": "Engineering",
+      "tier": 2,
+      "rarity": "legendary",
+      "attack": 3,
+      "health": 5,
+      "protocol": { "kind": "heal", "target": "friendly_hero", "amount": 4 },
+      "text": "Protocol: Restore 4 Hull to the Enterprise.",
+      "flavor": "\"I can give her more power, Captain, but I can't promise she'll like it.\"",
+      "requiresRelationship": { "npcId": "laforge", "respect": 5 }
+    }
+  },
   "decks": {
     "Security": [
-      {
-        "id": "sec-standard-phaser",
-        "name": "Standard Phaser Shot",
-        "tier": 1,
-        "skill": "Tactical",
-        "phases": ["approach", "contact", "climax", "aftermath"],
-        "dc": "medium",
-        "leans": "byTheBook",
-        "tags": ["tactical", "direct"],
-        "outcomes": {
-          "success": { "text": "Your targeting solution is clean. Phasers strike home.", "effects": { "enemyHull": 12, "shield": -2 }, "consequences": ["skill_Tactical+1"] },
-          "partial": { "text": "The beam connects but glances off their shield harmonic.", "effects": { "enemyHull": 7, "shield": -4 }, "consequences": [] },
-          "silverLining": { "text": "You miss — but the miss reveals a shield frequency gap for the next phase.", "effects": { "enemyHull": 2, "shield": -4, "nextPhaseBuff": { "critBonus": 0.05, "label": "Weakness spotted" } }, "consequences": ["skill_Tactical+1"] },
-          "failure": { "text": "Overheated coil. Shot goes wide, station takes a warning light.", "effects": { "enemyHull": 0, "shield": -8 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "sec-raise-shields",
-        "name": "Raise Shields",
-        "tier": 1,
-        "skill": "Tactical",
-        "phases": ["approach", "contact"],
-        "dc": "easy",
-        "leans": "cautious",
-        "tags": ["defensive"],
-        "outcomes": {
-          "success": { "text": "You redistribute reserve power to the forward shields just in time.", "effects": { "shield": 10 }, "consequences": ["cautious+1"] },
-          "partial": { "text": "Shields bump up — but the rear quarter stays exposed.", "effects": { "shield": 5 }, "consequences": [] },
-          "silverLining": { "text": "Shields don't respond, but you confirm the shield generator is the issue — Engineering will thank you later.", "effects": { "shield": 0, "nextPhaseBuff": { "damageBonus": 2, "label": "Generator flagged" } }, "consequences": [] },
-          "failure": { "text": "Something in the grid pops. Shields drop 5%.", "effects": { "shield": -5 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "sec-target-systems",
-        "name": "Target Ship Systems",
-        "tier": 2,
-        "skill": "Tactical",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "creative",
-        "tags": ["precise"],
-        "outcomes": {
-          "success": { "text": "You thread a phaser beam past their hull into their weapons array.", "effects": { "enemyHull": 15, "shield": -3, "nextPhaseBuff": { "damageBonus": 4, "label": "Their weapons crippled" } }, "consequences": ["creative+1", "skill_Tactical+1"] },
-          "partial": { "text": "You hit — but not the subsystem you wanted. Still, damage is damage.", "effects": { "enemyHull": 9, "shield": -5 }, "consequences": [] },
-          "silverLining": { "text": "The subsystem strike fails, but sensor telemetry pinpoints their warp coil.", "effects": { "enemyHull": 2, "shield": -5, "nextPhaseBuff": { "critBonus": 0.08, "label": "Warp coil vulnerable" } }, "consequences": ["skill_Tactical+1"] },
-          "failure": { "text": "The precise shot costs time. They swing broadside and hit hard.", "effects": { "enemyHull": 0, "shield": -12, "hull": -3 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "sec-focused-torpedo",
-        "name": "Focused Torpedo Spread",
-        "tier": 2,
-        "skill": "Tactical",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "bold",
-        "tags": ["high-damage"],
-        "outcomes": {
-          "success": { "text": "Full spread. Their shields buckle and the hull plating peels.", "effects": { "enemyHull": 22, "shield": -4 }, "consequences": ["bold+1", "skill_Tactical+1"] },
-          "partial": { "text": "Three of four torpedoes connect. Decent, not devastating.", "effects": { "enemyHull": 14, "shield": -6 }, "consequences": ["bold+1"] },
-          "silverLining": { "text": "Premature detonation wastes the spread, but the flash temporarily blinds their sensors.", "effects": { "enemyHull": 3, "shield": -6, "nextPhaseBuff": { "damageBonus": 5, "label": "Enemy sensors blind" } }, "consequences": [] },
-          "failure": { "text": "One of the tubes misfires. You vent to space and their counter-salvo hits.", "effects": { "enemyHull": 0, "shield": -14, "hull": -4 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "sec-point-defense",
-        "name": "Point-Defense Pattern",
-        "tier": 3,
-        "skill": "Tactical",
-        "phases": ["climax", "aftermath"],
-        "dc": "very_hard",
-        "leans": "byTheBook",
-        "tags": ["master", "defensive"],
-        "outcomes": {
-          "success": { "text": "You lace a defensive grid that chews through incoming torpedoes. Minimal hits land.", "effects": { "enemyHull": 6, "shield": 8, "hull": 2 }, "consequences": ["commendation", "skill_Tactical+1", "byTheBook+1"] },
-          "partial": { "text": "You intercept most but miss a pair. Shields hold.", "effects": { "enemyHull": 3, "shield": 3 }, "consequences": ["byTheBook+1"] },
-          "silverLining": { "text": "Pattern collapses under load, but you identify exactly which enemy tube is jamming.", "effects": { "enemyHull": 0, "shield": -3, "nextPhaseBuff": { "damageBonus": 6, "label": "Jammer located" } }, "consequences": [] },
-          "failure": { "text": "The grid overloads. Phaser banks go offline for the rest of the fight.", "effects": { "enemyHull": 0, "shield": -10, "hull": -5 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "sec-hold-fire",
-        "name": "Hold Fire, Await Order",
-        "tier": 1,
-        "skill": "Hand-to-Hand",
-        "phases": ["approach", "aftermath"],
-        "dc": "easy",
-        "leans": "cautious",
-        "tags": ["patience"],
-        "outcomes": {
-          "success": { "text": "You steady your hand and wait. Worf's nod tells you it was the right call.", "effects": { "shield": 3 }, "consequences": ["cautious+1", "rel_worf_respect+1"] },
-          "partial": { "text": "You wait, but the enemy closes while you do.", "effects": { "shield": -2 }, "consequences": ["cautious+1"] },
-          "silverLining": { "text": "You held too long — but in doing so, you noticed a second contact on sensors.", "effects": { "shield": -4, "nextPhaseBuff": { "damageBonus": 3, "label": "Second contact tracked" } }, "consequences": [] },
-          "failure": { "text": "Freezing cost you. The enemy gets the first clean hit.", "effects": { "shield": -10 }, "consequences": ["reprimand"] }
-        }
-      }
+      "sec-tactical-ensign", "sec-tactical-ensign",
+      "sec-hand-phaser", "sec-hand-phaser",
+      "sec-security-detail", "sec-security-detail",
+      "sec-stun-blast", "sec-stun-blast",
+      "sec-perimeter-sweep",
+      "sec-tactical-officer", "sec-tactical-officer",
+      "sec-breaching-team",
+      "sec-phaser-bank",
+      "sec-precision-targeting",
+      "sec-assault-squad",
+      "sec-torpedo-volley",
+      "sec-focused-phaser",
+      "sec-chief-of-security",
+      "sec-quantum-torpedo",
+      "neutral-red-alert"
     ],
     "Engineering": [
-      {
-        "id": "eng-reroute-power",
-        "name": "Reroute Power to Shields",
-        "tier": 1,
-        "skill": "Power Grid",
-        "phases": ["approach", "contact"],
-        "dc": "medium",
-        "leans": "creative",
-        "tags": ["support"],
-        "outcomes": {
-          "success": { "text": "You cannibalize life support and pump the surplus into the shield array.", "effects": { "shield": 15 }, "consequences": ["creative+1", "skill_Power_Grid+1"] },
-          "partial": { "text": "Shields get a boost, but three decks lose lighting.", "effects": { "shield": 8 }, "consequences": ["creative+1"] },
-          "silverLining": { "text": "The reroute fails. But you've mapped a faster path for next time.", "effects": { "shield": 0, "nextPhaseBuff": { "damageBonus": 4, "label": "Power path optimized" } }, "consequences": ["skill_Power_Grid+1"] },
-          "failure": { "text": "You cross a junction. A plasma conduit blows. Someone's going to sickbay.", "effects": { "shield": -4, "hull": -2, "casualties": 1 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "eng-patch-hull",
-        "name": "Emergency Hull Patch",
-        "tier": 1,
-        "skill": "Structural",
-        "phases": ["contact", "climax", "aftermath"],
-        "dc": "medium",
-        "leans": "direct",
-        "tags": ["repair"],
-        "outcomes": {
-          "success": { "text": "Structural integrity field holds. Breach sealed in under a minute.", "effects": { "hull": 10 }, "consequences": ["direct+1", "skill_Structural+1"] },
-          "partial": { "text": "Seal holds — barely. Monitor it.", "effects": { "hull": 5 }, "consequences": [] },
-          "silverLining": { "text": "The patch doesn't take, but you reroute atmosphere to save the compartment.", "effects": { "hull": 0, "casualties": -1 }, "consequences": ["skill_Structural+1"] },
-          "failure": { "text": "Field collapses. Deck 9 vents before you can seal the bulkhead.", "effects": { "hull": -5, "casualties": 2 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "eng-emergency-power",
-        "name": "Emergency Power to Phasers",
-        "tier": 2,
-        "skill": "Power Grid",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "bold",
-        "tags": ["aggressive"],
-        "outcomes": {
-          "success": { "text": "You route deuterium reserves through the phaser banks. Bridge crew's next shot hits like a hammer.", "effects": { "nextPhaseBuff": { "damageBonus": 10, "label": "Phaser overcharge" } }, "consequences": ["bold+1", "skill_Power_Grid+1"] },
-          "partial": { "text": "Phasers get a modest boost — the reserves weren't as full as you'd hoped.", "effects": { "nextPhaseBuff": { "damageBonus": 5, "label": "Phaser boost" } }, "consequences": [] },
-          "silverLining": { "text": "The boost fizzles but the bypass you rigged will serve the next crisis.", "effects": { "nextPhaseBuff": { "damageBonus": 3, "label": "Bypass logged" } }, "consequences": ["skill_Power_Grid+1"] },
-          "failure": { "text": "Phaser relay arcs. One of your team takes a plasma burn.", "effects": { "casualties": 1, "shield": -5 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "eng-structural-field",
-        "name": "Structural Integrity Field",
-        "tier": 2,
-        "skill": "Structural",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "byTheBook",
-        "tags": ["defensive"],
-        "outcomes": {
-          "success": { "text": "SIF harmonics stabilize. The next few hits ring off the hull like nothing.", "effects": { "hull": 6, "nextPhaseBuff": { "damageBonus": 0, "label": "Hull braced" } }, "consequences": ["byTheBook+1", "skill_Structural+1"] },
-          "partial": { "text": "Field engages, but burns out faster than expected.", "effects": { "hull": 3 }, "consequences": [] },
-          "silverLining": { "text": "Field refuses to hold — but you pinpoint the damaged emitter.", "effects": { "hull": 0, "nextPhaseBuff": { "damageBonus": 4, "label": "Emitter flagged" } }, "consequences": ["skill_Structural+1"] },
-          "failure": { "text": "Field backfeeds. Sparks everywhere. Medical teams respond to Main Engineering.", "effects": { "hull": -6, "casualties": 2 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "eng-warp-harmonic",
-        "name": "Warp Core Harmonic Resonance",
-        "tier": 3,
-        "skill": "Warp Systems",
-        "phases": ["climax"],
-        "dc": "very_hard",
-        "leans": "creative",
-        "tags": ["master"],
-        "outcomes": {
-          "success": { "text": "You tune the core to match their warp signature. For a heartbeat, their engines stall. The bridge capitalizes.", "effects": { "enemyHull": 18, "nextPhaseBuff": { "damageBonus": 8, "label": "Enemy engines stalled" } }, "consequences": ["commendation", "creative+1", "skill_Warp_Systems+1"] },
-          "partial": { "text": "Partial resonance. Their engines stutter, not stall.", "effects": { "enemyHull": 9 }, "consequences": ["skill_Warp_Systems+1"] },
-          "silverLining": { "text": "Resonance fails — but the scan data is invaluable. Science gets a full read of their drive.", "effects": { "enemyHull": 0, "nextPhaseBuff": { "damageBonus": 6, "label": "Enemy drive mapped" } }, "consequences": ["skill_Warp_Systems+1"] },
-          "failure": { "text": "You destabilize your own core. A safety lockout kicks in and you lose propulsion for the rest of the engagement.", "effects": { "hull": -8, "casualties": 1 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "eng-damage-control",
-        "name": "Damage Control Sweep",
-        "tier": 1,
-        "skill": "Structural",
-        "phases": ["aftermath"],
-        "dc": "easy",
-        "leans": "byTheBook",
-        "tags": ["cleanup"],
-        "outcomes": {
-          "success": { "text": "Teams move through the ship fast. By the time the smoke clears, half the damage is already patched.", "effects": { "hull": 8, "casualties": -1 }, "consequences": ["byTheBook+1"] },
-          "partial": { "text": "Most decks report handled. A few console fires to mop up.", "effects": { "hull": 4 }, "consequences": [] },
-          "silverLining": { "text": "Sweep is slow, but you catch a micro-fracture before it turns into a breach.", "effects": { "hull": 0, "consequences": [] }, "consequences": ["skill_Structural+1"] },
-          "failure": { "text": "Team misses a coolant leak. Sickbay fills.", "effects": { "hull": -3, "casualties": 2 }, "consequences": [] }
-        }
-      }
-    ],
-    "Science": [
-      {
-        "id": "sci-scan-sensors",
-        "name": "Deep Sensor Scan",
-        "tier": 1,
-        "skill": "Analysis",
-        "phases": ["approach", "contact"],
-        "dc": "medium",
-        "leans": "byTheBook",
-        "tags": ["recon"],
-        "outcomes": {
-          "success": { "text": "Detailed read. You pass targeting data to tactical.", "effects": { "nextPhaseBuff": { "damageBonus": 6, "critBonus": 0.04, "label": "Enemy weakness charted" } }, "consequences": ["byTheBook+1", "skill_Analysis+1"] },
-          "partial": { "text": "You get fragments. Enough to suggest one soft spot.", "effects": { "nextPhaseBuff": { "damageBonus": 3, "label": "Partial scan" } }, "consequences": [] },
-          "silverLining": { "text": "Scan returns garbled — but the pattern of the jamming is itself revealing.", "effects": { "nextPhaseBuff": { "critBonus": 0.05, "label": "Jam pattern logged" } }, "consequences": ["skill_Analysis+1"] },
-          "failure": { "text": "Sensors whiteout. You're flying blind until next phase.", "effects": { "shield": -3 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "sci-spectral-analysis",
-        "name": "Spectral Analysis",
-        "tier": 2,
-        "skill": "Xenobiology",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "creative",
-        "tags": ["recon"],
-        "outcomes": {
-          "success": { "text": "You identify a coolant leak in their secondary reactor. Tactical targets it on your call.", "effects": { "enemyHull": 10, "nextPhaseBuff": { "damageBonus": 6, "label": "Reactor exposed" } }, "consequences": ["creative+1", "skill_Xenobiology+1"] },
-          "partial": { "text": "You spot something. You can't tell what yet — but tactical gets a hint.", "effects": { "nextPhaseBuff": { "damageBonus": 4, "label": "Anomaly flagged" } }, "consequences": [] },
-          "silverLining": { "text": "Analysis inconclusive, but the spectral signature matches a species Data once encountered — Data shares notes.", "effects": { "nextPhaseBuff": { "critBonus": 0.06, "label": "Data's archive aids" } }, "consequences": ["rel_data_respect+1", "skill_Xenobiology+1"] },
-          "failure": { "text": "You mis-identify a reading. Tactical wastes a shot.", "effects": { "shield": -5 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "sci-particle-stream",
-        "name": "Exotic Particle Stream",
-        "tier": 3,
-        "skill": "Theoretical",
-        "phases": ["climax"],
-        "dc": "very_hard",
-        "leans": "creative",
-        "tags": ["master", "exotic"],
-        "outcomes": {
-          "success": { "text": "You modify the deflector to emit a particle stream that phase-cancels their shields. The next volley goes straight through.", "effects": { "enemyHull": 8, "nextPhaseBuff": { "damageBonus": 12, "label": "Shields phase-cancelled" } }, "consequences": ["commendation", "creative+1", "skill_Theoretical+1"] },
-          "partial": { "text": "Their shields flicker for a moment. A partial window.", "effects": { "enemyHull": 6, "nextPhaseBuff": { "damageBonus": 5, "label": "Shield flicker" } }, "consequences": ["skill_Theoretical+1"] },
-          "silverLining": { "text": "The technique fails — but the math works. You've learned something that will matter later.", "effects": { "nextPhaseBuff": { "critBonus": 0.08, "label": "Theory validated" } }, "consequences": ["skill_Theoretical+2"] },
-          "failure": { "text": "Deflector feedback. You blow out your own main sensor array.", "effects": { "hull": -6, "shield": -6 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "sci-lifeforms",
-        "name": "Scan for Lifeforms",
-        "tier": 1,
-        "skill": "Xenobiology",
-        "phases": ["aftermath"],
-        "dc": "easy",
-        "leans": "diplomatic",
-        "tags": ["compassion"],
-        "outcomes": {
-          "success": { "text": "You locate survivors in the enemy vessel. The bridge opens a rescue protocol.", "effects": { "nextPhaseBuff": { "damageBonus": 0, "label": "Survivors identified" } }, "consequences": ["diplomatic+1", "commendation"] },
-          "partial": { "text": "Faint readings. Could be survivors — or interference.", "effects": {}, "consequences": ["diplomatic+1"] },
-          "silverLining": { "text": "No lifeforms, but you recover their black box.", "effects": {}, "consequences": ["skill_Xenobiology+1"] },
-          "failure": { "text": "You mistake debris for survivors. Embarrassing.", "effects": {}, "consequences": [] }
-        }
-      },
-      {
-        "id": "sci-hypothesis",
-        "name": "Run the Numbers",
-        "tier": 2,
-        "skill": "Analysis",
-        "phases": ["approach"],
-        "dc": "medium",
-        "leans": "byTheBook",
-        "tags": ["prep"],
-        "outcomes": {
-          "success": { "text": "Your quick simulation gives the bridge three tactical options, ranked.", "effects": { "nextPhaseBuff": { "damageBonus": 5, "critBonus": 0.03, "label": "Bridge has options" } }, "consequences": ["byTheBook+1", "skill_Analysis+1"] },
-          "partial": { "text": "The sim is rough but gives one clear suggestion.", "effects": { "nextPhaseBuff": { "damageBonus": 3, "label": "Suggestion delivered" } }, "consequences": [] },
-          "silverLining": { "text": "Sim inconclusive, but the outlier result hints at a wild approach.", "effects": { "nextPhaseBuff": { "critBonus": 0.06, "label": "Wild card spotted" } }, "consequences": ["skill_Analysis+1"] },
-          "failure": { "text": "You plug in a wrong variable. Your suggestion would've been disastrous — good thing nobody took it.", "effects": {}, "consequences": [] }
-        }
-      },
-      {
-        "id": "sci-theoretical",
-        "name": "Propose a Subspace Gambit",
-        "tier": 3,
-        "skill": "Theoretical",
-        "phases": ["climax", "aftermath"],
-        "dc": "very_hard",
-        "leans": "creative",
-        "tags": ["risky"],
-        "outcomes": {
-          "success": { "text": "You propose collapsing a local subspace eddy. Captain greenlights it. The enemy is flung off-course.", "effects": { "enemyHull": 14, "nextPhaseBuff": { "critBonus": 0.06, "label": "Enemy disoriented" } }, "consequences": ["commendation", "creative+1", "skill_Theoretical+1"] },
-          "partial": { "text": "The eddy collapses weakly. Enemy is rattled but not flung.", "effects": { "enemyHull": 6 }, "consequences": ["creative+1"] },
-          "silverLining": { "text": "Captain vetoes the idea — but makes a note of your initiative.", "effects": {}, "consequences": ["rel_riker_respect+1"] },
-          "failure": { "text": "Nobody takes you seriously. Your confidence takes the hit.", "effects": {}, "consequences": ["creative-1"] }
-        }
-      }
-    ],
-    "Medical": [
-      {
-        "id": "med-triage",
-        "name": "Rapid Triage",
-        "tier": 1,
-        "skill": "Trauma",
-        "phases": ["contact", "climax", "aftermath"],
-        "dc": "medium",
-        "leans": "diplomatic",
-        "tags": ["triage"],
-        "outcomes": {
-          "success": { "text": "Critical cases first. Everyone who can fight gets back to their station.", "effects": { "casualties": -3 }, "consequences": ["diplomatic+1", "skill_Trauma+1"] },
-          "partial": { "text": "Most are stabilized. A couple need sickbay.", "effects": { "casualties": -2 }, "consequences": [] },
-          "silverLining": { "text": "You lose one on the table, but your attempt teaches you something you'll never forget.", "effects": { "casualties": -1 }, "consequences": ["skill_Trauma+2"] },
-          "failure": { "text": "You pick the wrong case first. Two more deteriorate while you work.", "effects": { "casualties": 2 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "med-sickbay",
-        "name": "Stabilize Sickbay",
-        "tier": 1,
-        "skill": "Trauma",
-        "phases": ["contact", "climax"],
-        "dc": "easy",
-        "leans": "byTheBook",
-        "tags": ["support"],
-        "outcomes": {
-          "success": { "text": "Sickbay is a model of Starfleet discipline. Nurses move like clockwork.", "effects": { "casualties": -2, "nextPhaseBuff": { "damageBonus": 3, "label": "Crew morale up" } }, "consequences": ["byTheBook+1"] },
-          "partial": { "text": "You keep up. Just barely.", "effects": { "casualties": -1 }, "consequences": [] },
-          "silverLining": { "text": "The triage bay fills. But Nurse Ogawa takes a liking to your composure.", "effects": {}, "consequences": ["rel_ogawa_respect+1"] },
-          "failure": { "text": "You freeze at a hard moment. Crusher takes over.", "effects": { "casualties": 1 }, "consequences": ["rel_crusher_respect-1"] }
-        }
-      },
-      {
-        "id": "med-improvise",
-        "name": "Improvise with Limited Supplies",
-        "tier": 2,
-        "skill": "Pathology",
-        "phases": ["climax"],
-        "dc": "hard",
-        "leans": "creative",
-        "tags": ["inventive"],
-        "outcomes": {
-          "success": { "text": "Out of the standard hypo, you jury-rig a local anesthetic from deck cleanser and a tricorder calibration.", "effects": { "casualties": -4, "nextPhaseBuff": { "damageBonus": 3, "label": "Crew fit to fight" } }, "consequences": ["commendation", "creative+1", "skill_Pathology+1"] },
-          "partial": { "text": "Your jury-rig works — mostly.", "effects": { "casualties": -2 }, "consequences": ["creative+1"] },
-          "silverLining": { "text": "Your improvisation fails, but Crusher files the idea away for later.", "effects": {}, "consequences": ["rel_crusher_respect+1", "skill_Pathology+1"] },
-          "failure": { "text": "Contamination. You lose a patient to your own attempt.", "effects": { "casualties": 2 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "med-psych-eval",
-        "name": "Keep the Panic Down",
-        "tier": 2,
-        "skill": "Psychology",
-        "phases": ["approach", "contact"],
-        "dc": "medium",
-        "leans": "diplomatic",
-        "tags": ["morale"],
-        "outcomes": {
-          "success": { "text": "You walk the ward. One word here, a joke there — the panic level drops visibly.", "effects": { "nextPhaseBuff": { "damageBonus": 4, "label": "Ship's nerve steadied" } }, "consequences": ["diplomatic+1", "skill_Psychology+1"] },
-          "partial": { "text": "You calm the worst of it. Most hold together.", "effects": {}, "consequences": ["diplomatic+1"] },
-          "silverLining": { "text": "You can't steady them — but you spot two ensigns you should flag for Troi later.", "effects": {}, "consequences": ["rel_troi_respect+1"] },
-          "failure": { "text": "Your rounds make things worse. One of the tech crew snaps.", "effects": { "casualties": 1 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "med-field-surgery",
-        "name": "Field Surgery Under Fire",
-        "tier": 3,
-        "skill": "Trauma",
-        "phases": ["climax", "aftermath"],
-        "dc": "very_hard",
-        "leans": "bold",
-        "tags": ["master", "heroic"],
-        "outcomes": {
-          "success": { "text": "A section chief is bleeding out as the ship rocks. You operate between tremors. They live.", "effects": { "casualties": -5 }, "consequences": ["commendation", "bold+1", "skill_Trauma+2", "rel_crusher_respect+2"] },
-          "partial": { "text": "You save them, but it's going to be a long recovery.", "effects": { "casualties": -2 }, "consequences": ["bold+1", "skill_Trauma+1"] },
-          "silverLining": { "text": "They don't make it. But your technique in those final minutes will be in next year's curriculum.", "effects": {}, "consequences": ["skill_Trauma+2"] },
-          "failure": { "text": "You lose them, and two more whose triage you delayed.", "effects": { "casualties": 3 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "med-pathology",
-        "name": "Identify the Injury Pattern",
-        "tier": 2,
-        "skill": "Pathology",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "byTheBook",
-        "tags": ["forensic"],
-        "outcomes": {
-          "success": { "text": "The burns are consistent with plasma radiation. You alert tactical — the enemy is using a banned weapon.", "effects": { "casualties": -1, "nextPhaseBuff": { "damageBonus": 5, "label": "Enemy weapon identified" } }, "consequences": ["byTheBook+1", "skill_Pathology+1"] },
-          "partial": { "text": "You narrow it down to two possible weapons.", "effects": { "nextPhaseBuff": { "damageBonus": 2, "label": "Weapon guess" } }, "consequences": [] },
-          "silverLining": { "text": "You can't identify the weapon, but you log enough to file a formal protest later.", "effects": {}, "consequences": ["skill_Pathology+1"] },
-          "failure": { "text": "You mis-identify. Tactical targets the wrong system.", "effects": { "shield": -4 }, "consequences": [] }
-        }
-      }
-    ],
-    "Operations": [
-      {
-        "id": "ops-power-alloc",
-        "name": "Power Allocation Dance",
-        "tier": 1,
-        "skill": "Coordination",
-        "phases": ["approach", "contact"],
-        "dc": "medium",
-        "leans": "byTheBook",
-        "tags": ["support"],
-        "outcomes": {
-          "success": { "text": "You juggle allocations like a jazz drummer. Every system gets what it needs.", "effects": { "shield": 6, "nextPhaseBuff": { "damageBonus": 4, "label": "Systems optimized" } }, "consequences": ["byTheBook+1", "skill_Coordination+1"] },
-          "partial": { "text": "Most systems are happy. Life support is a bit grumpy.", "effects": { "shield": 3 }, "consequences": [] },
-          "silverLining": { "text": "You drop the ball on one allocation, but O'Brien catches it and you both learn something.", "effects": { "shield": 0 }, "consequences": ["rel_obrien_respect+1", "skill_Coordination+1"] },
-          "failure": { "text": "Cascading brownouts. You spend the next phase explaining yourself.", "effects": { "shield": -6 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "ops-sensor-sweep",
-        "name": "Sensor Sweep",
-        "tier": 1,
-        "skill": "Sensors",
-        "phases": ["approach"],
-        "dc": "easy",
-        "leans": "cautious",
-        "tags": ["recon"],
-        "outcomes": {
-          "success": { "text": "Clean sweep. Every hostile contact is painted on the main viewer.", "effects": { "nextPhaseBuff": { "damageBonus": 5, "label": "Full tactical picture" } }, "consequences": ["cautious+1", "skill_Sensors+1"] },
-          "partial": { "text": "You catch the main contacts. Couple of shadows you can't resolve.", "effects": { "nextPhaseBuff": { "damageBonus": 2, "label": "Partial picture" } }, "consequences": [] },
-          "silverLining": { "text": "Sensors are jammed — but you characterize the jamming signal.", "effects": { "nextPhaseBuff": { "critBonus": 0.04, "label": "Jammer profiled" } }, "consequences": ["skill_Sensors+1"] },
-          "failure": { "text": "You miss a second contact entirely. It surprises the bridge.", "effects": { "shield": -6 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "ops-transporter-lock",
-        "name": "Emergency Transporter Lock",
-        "tier": 2,
-        "skill": "Logistics",
-        "phases": ["climax", "aftermath"],
-        "dc": "hard",
-        "leans": "direct",
-        "tags": ["rescue"],
-        "outcomes": {
-          "success": { "text": "You pull the away team out of a collapsing room at the last possible moment.", "effects": { "casualties": -2 }, "consequences": ["commendation", "direct+1", "skill_Logistics+1"] },
-          "partial": { "text": "Most of them make it out. One leaves with minor transporter trauma.", "effects": { "casualties": -1 }, "consequences": [] },
-          "silverLining": { "text": "Lock fails — but you reroute through the secondary pattern buffer just in time.", "effects": { "casualties": -1 }, "consequences": ["skill_Logistics+1"] },
-          "failure": { "text": "Transporter hiccup. You lose one. Bridge goes quiet.", "effects": { "casualties": 1 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "ops-jam-enemy-comms",
-        "name": "Jam Their Communications",
-        "tier": 2,
-        "skill": "Sensors",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "creative",
-        "tags": ["support"],
-        "outcomes": {
-          "success": { "text": "Their fleet chatter goes dark. For a few minutes, they fight uncoordinated.", "effects": { "enemyHull": 8, "nextPhaseBuff": { "damageBonus": 6, "label": "Enemy isolated" } }, "consequences": ["creative+1", "skill_Sensors+1"] },
-          "partial": { "text": "You disrupt some bands. Their coordination degrades but holds.", "effects": { "enemyHull": 4 }, "consequences": [] },
-          "silverLining": { "text": "You can't jam them, but you intercept a fleet frequency you can monitor.", "effects": { "nextPhaseBuff": { "damageBonus": 4, "label": "Frequency tapped" } }, "consequences": ["skill_Sensors+1"] },
-          "failure": { "text": "The jam backfires — your own comms to tactical go down.", "effects": { "shield": -4 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "ops-multi-dept-coord",
-        "name": "Cross-Department Coordination",
-        "tier": 3,
-        "skill": "Coordination",
-        "phases": ["climax", "aftermath"],
-        "dc": "very_hard",
-        "leans": "diplomatic",
-        "tags": ["master", "synergy"],
-        "outcomes": {
-          "success": { "text": "You orchestrate engineering, medical, and tactical on a single channel. The ship moves as one organism.", "effects": { "shield": 8, "casualties": -2, "nextPhaseBuff": { "damageBonus": 6, "label": "Ship synergized" } }, "consequences": ["commendation", "diplomatic+1", "skill_Coordination+2"] },
-          "partial": { "text": "Most teams sync up. Medical is still a half-beat behind.", "effects": { "shield": 3, "casualties": -1 }, "consequences": ["diplomatic+1"] },
-          "silverLining": { "text": "You can't sync them in time, but the attempt earns you a reputation.", "effects": {}, "consequences": ["rel_riker_respect+1", "skill_Coordination+1"] },
-          "failure": { "text": "Channels collapse into chatter. You're blamed for the noise.", "effects": { "shield": -5 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "ops-supply-distribution",
-        "name": "Redistribute Emergency Supplies",
-        "tier": 1,
-        "skill": "Logistics",
-        "phases": ["aftermath"],
-        "dc": "easy",
-        "leans": "byTheBook",
-        "tags": ["cleanup"],
-        "outcomes": {
-          "success": { "text": "Medkits, emergency rations, spare EV suits — everywhere they're needed, on time.", "effects": { "casualties": -2, "hull": 2 }, "consequences": ["byTheBook+1", "skill_Logistics+1"] },
-          "partial": { "text": "Most deliveries land. A couple deliveries to Deck 12 are late.", "effects": { "casualties": -1 }, "consequences": [] },
-          "silverLining": { "text": "Distribution lags, but you catch a mis-inventoried container of phaser packs.", "effects": {}, "consequences": ["skill_Logistics+1"] },
-          "failure": { "text": "A wrong kit ends up in sickbay. Crusher is not pleased.", "effects": { "casualties": 1 }, "consequences": ["rel_crusher_respect-1"] }
-        }
-      }
-    ],
-    "Flight Control": [
-      {
-        "id": "fly-evasive",
-        "name": "Evasive Pattern",
-        "tier": 1,
-        "skill": "Helm",
-        "phases": ["contact", "climax"],
-        "dc": "medium",
-        "leans": "cautious",
-        "tags": ["defensive"],
-        "outcomes": {
-          "success": { "text": "Clean pattern-alpha. Incoming fire passes harmlessly to port.", "effects": { "shield": 5, "hull": 2 }, "consequences": ["cautious+1", "skill_Helm+1"] },
-          "partial": { "text": "You slip most of it. A grazing hit to the dorsal hull.", "effects": { "shield": 2 }, "consequences": [] },
-          "silverLining": { "text": "Pattern fails, but you spot a micro-nebula you can use next phase for cover.", "effects": { "shield": -3, "nextPhaseBuff": { "damageBonus": 4, "label": "Cover identified" } }, "consequences": ["skill_Helm+1"] },
-          "failure": { "text": "You overcorrect and slide the ship into the broadside.", "effects": { "shield": -10, "hull": -3 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "fly-plot-intercept",
-        "name": "Plot Intercept Course",
-        "tier": 1,
-        "skill": "Navigation",
-        "phases": ["approach", "contact"],
-        "dc": "medium",
-        "leans": "bold",
-        "tags": ["aggressive"],
-        "outcomes": {
-          "success": { "text": "Crisp intercept. The enemy is in phaser range before they can angle their shields.", "effects": { "nextPhaseBuff": { "damageBonus": 6, "label": "Clean intercept" } }, "consequences": ["bold+1", "skill_Navigation+1"] },
-          "partial": { "text": "You close the distance, but they see you coming.", "effects": { "nextPhaseBuff": { "damageBonus": 3, "label": "Closing distance" } }, "consequences": [] },
-          "silverLining": { "text": "Course plot fails — but in tracing it, you spot their cloaked backup.", "effects": { "nextPhaseBuff": { "critBonus": 0.05, "label": "Cloaked ally spotted" } }, "consequences": ["skill_Navigation+1"] },
-          "failure": { "text": "You miscalculate gravity. The ship drifts into their optimal range.", "effects": { "shield": -8 }, "consequences": [] }
-        }
-      },
-      {
-        "id": "fly-shuttle-harass",
-        "name": "Deploy Shuttle Decoy",
-        "tier": 2,
-        "skill": "Shuttle Ops",
-        "phases": ["contact", "climax"],
-        "dc": "hard",
-        "leans": "creative",
-        "tags": ["bluff"],
-        "outcomes": {
-          "success": { "text": "An unmanned shuttle draws a torpedo meant for the Enterprise. Sensors read it as the Enterprise just long enough.", "effects": { "shield": 8, "hull": 3, "nextPhaseBuff": { "damageBonus": 4, "label": "Enemy misled" } }, "consequences": ["creative+1", "skill_Shuttle_Ops+1"] },
-          "partial": { "text": "The decoy works, briefly. They figure it out fast.", "effects": { "shield": 4 }, "consequences": [] },
-          "silverLining": { "text": "Decoy is ignored — but you recover it with its full sensor log of the enemy's approach.", "effects": {}, "consequences": ["skill_Shuttle_Ops+1"] },
-          "failure": { "text": "Decoy collides with the ship. A hull section cracks.", "effects": { "hull": -6 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "fly-slingshot",
-        "name": "Gravitational Slingshot",
-        "tier": 3,
-        "skill": "Navigation",
-        "phases": ["climax"],
-        "dc": "very_hard",
-        "leans": "bold",
-        "tags": ["master", "heroic"],
-        "outcomes": {
-          "success": { "text": "You whip the ship around a nearby body and slingshot behind the enemy. A full broadside at their exposed stern.", "effects": { "enemyHull": 20, "shield": -3 }, "consequences": ["commendation", "bold+1", "skill_Navigation+2"] },
-          "partial": { "text": "Slingshot works — position is good but you arrive with the forward array, not the port.", "effects": { "enemyHull": 10 }, "consequences": ["bold+1"] },
-          "silverLining": { "text": "Too aggressive an arc. You overshoot — but re-entry vector gives you altitude on them next phase.", "effects": { "nextPhaseBuff": { "damageBonus": 8, "label": "Positional advantage" } }, "consequences": ["skill_Navigation+1"] },
-          "failure": { "text": "You misjudge the gravity well. Hull stress spikes. Ro takes over at conn.", "effects": { "hull": -10 }, "consequences": ["reprimand", "rel_ro_respect-1"] }
-        }
-      },
-      {
-        "id": "fly-micro-jump",
-        "name": "Micro Warp Jump",
-        "tier": 2,
-        "skill": "Helm",
-        "phases": ["climax", "aftermath"],
-        "dc": "hard",
-        "leans": "bold",
-        "tags": ["tactical"],
-        "outcomes": {
-          "success": { "text": "A half-second burst gets the ship out of their firing arc.", "effects": { "shield": 6, "hull": 2, "nextPhaseBuff": { "damageBonus": 3, "label": "Re-positioned" } }, "consequences": ["bold+1", "skill_Helm+1"] },
-          "partial": { "text": "You jump but re-emerge close to where you started.", "effects": { "shield": 2 }, "consequences": [] },
-          "silverLining": { "text": "Warp field collapses, but the subspace shockwave rattles the enemy's targeting.", "effects": { "nextPhaseBuff": { "critBonus": 0.05, "label": "Enemy targeting rattled" } }, "consequences": ["skill_Helm+1"] },
-          "failure": { "text": "You drop out of warp inside your own shield envelope. Bad day.", "effects": { "shield": -12, "hull": -4 }, "consequences": ["reprimand"] }
-        }
-      },
-      {
-        "id": "fly-station-keeping",
-        "name": "Hold Station, Steady as She Goes",
-        "tier": 1,
-        "skill": "Helm",
-        "phases": ["approach", "aftermath"],
-        "dc": "easy",
-        "leans": "byTheBook",
-        "tags": ["calm"],
-        "outcomes": {
-          "success": { "text": "You hold the ship rock-steady. Tactical appreciates a platform that doesn't wobble.", "effects": { "shield": 3, "nextPhaseBuff": { "damageBonus": 3, "label": "Steady platform" } }, "consequences": ["byTheBook+1"] },
-          "partial": { "text": "You hold station, mostly.", "effects": { "shield": 1 }, "consequences": [] },
-          "silverLining": { "text": "A drift you notice turns out to be helpful to the bridge's next maneuver.", "effects": {}, "consequences": ["rel_riker_respect+1"] },
-          "failure": { "text": "You let the ship drift. The captain notices.", "effects": {}, "consequences": ["byTheBook-1"] }
-        }
-      }
+      "eng-patch-hull", "eng-patch-hull",
+      "eng-repair-team", "eng-repair-team",
+      "neutral-structural-reinforcement", "neutral-structural-reinforcement",
+      "eng-shield-harmonics", "eng-shield-harmonics",
+      "sec-hand-phaser",
+      "neutral-ensign-runabout", "neutral-ensign-runabout",
+      "neutral-ten-forward-crowd",
+      "sec-security-detail",
+      "eng-structural-field", "eng-structural-field",
+      "sec-assault-squad",
+      "sec-tactical-officer",
+      "eng-laforge",
+      "sec-chief-of-security",
+      "sec-quantum-torpedo"
     ]
   }
 }
