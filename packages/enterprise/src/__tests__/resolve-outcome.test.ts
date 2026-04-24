@@ -173,63 +173,83 @@ describe('factorBreakdown', () => {
 });
 
 describe('resolveChoice — deterministic bands via seeded RNG', () => {
-  // 2d10: rng()*10 floored + 1 each. To get roll=11: d1=6, d2=5 → rng values 0.51, 0.41.
-  // Then any RNG call after is for crit roll.
-  const avgRoll = seq(0.51, 0.41, 0.99); // roll=11, crit skipped
+  // 1d20: rng()*20 floored + 1. rng=0.5 → 11, rng=0.7 → 15, rng=0.95 → 20, rng=0.95 avoids nat-20 trigger (0.95 < 1.0).
+  // Exact cutoffs: rng in [0.95, 1) → roll=20. rng in [0, 0.05) → roll=1.
+  // For mid-range rolls use rng values away from those boundaries.
 
-  it('average roll + Lv1 skill + medium DC → PARTIAL', () => {
+  it('mid-range roll 11 + Lv1 skill + medium DC → PARTIAL', () => {
     const crew = mkCrew();
     const choice = mkChoice();
-    const r = resolveChoice(crew, choice, seq(0.51, 0.41, 0.99));
+    // rng 0.5 → roll 11. Then crit tail RNG (only called for SUCCESS/FAILURE base, PARTIAL skips it).
+    const r = resolveChoice(crew, choice, seq(0.5, 0.99));
     expect(r.roll).toBe(11);
     // margin = 11 + 2 + 0 + 0 + 0 - 10 = 3 → PARTIAL
     expect(r.margin).toBe(3);
     expect(r.band).toBe('PARTIAL');
   });
 
-  it('max roll + Lv5 skill → SUCCESS (crit skipped)', () => {
+  it('roll 15 + Lv5 skill → SUCCESS (crit tail skipped)', () => {
     const crew = mkCrew();
     crew.skills.Tactical = 5;
     const choice = mkChoice();
-    // d1=10 (rng 0.95), d2=10 (rng 0.95) → roll=20, crit miss at 0.99
-    const r = resolveChoice(crew, choice, seq(0.95, 0.95, 0.99));
-    expect(r.roll).toBe(20);
-    // margin = 20 + 10 - 10 = 20 → SUCCESS
+    // rng 0.7 → roll 15 (not nat-20). crit-tail rng 0.99 → no upgrade
+    const r = resolveChoice(crew, choice, seq(0.7, 0.99));
+    expect(r.roll).toBe(15);
+    // margin = 15 + 10 - 10 = 15 → SUCCESS
     expect(r.band).toBe('SUCCESS');
   });
 
-  it('SUCCESS upgrades to CRIT_SUCCESS when crit roll < 3%', () => {
-    const crew = mkCrew();
-    crew.skills.Tactical = 5;
-    const choice = mkChoice();
-    // roll 20, then crit-success RNG 0.01 < 0.03 → upgrade
-    const r = resolveChoice(crew, choice, seq(0.95, 0.95, 0.01));
+  it('natural 20 → automatic CRIT_SUCCESS regardless of modifiers', () => {
+    const crew = mkCrew(); // Lv1 skill
+    const choice = mkChoice({ dc: 'very_hard' }); // DC 20 — would normally be PARTIAL at best
+    const r = resolveChoice(crew, choice, seq(0.95)); // rng 0.95 → roll 20
+    expect(r.roll).toBe(20);
     expect(r.band).toBe('CRIT_SUCCESS');
   });
 
-  it('min roll + Lv1 skill → FAILURE', () => {
+  it('natural 1 → automatic CRIT_FAILURE regardless of modifiers', () => {
     const crew = mkCrew();
-    const choice = mkChoice({ dc: 'hard' });
-    // d1=1 (rng 0.0), d2=1 (rng 0.0) → roll=2
-    const r = resolveChoice(crew, choice, seq(0.0, 0.0, 0.99));
-    expect(r.roll).toBe(2);
-    // margin = 2 + 2 - 15 = -11 → FAILURE
-    expect(r.band).toBe('FAILURE');
-  });
-
-  it('FAILURE downgrades to CRIT_FAILURE when crit roll < 2%', () => {
-    const crew = mkCrew();
-    const choice = mkChoice({ dc: 'hard' });
-    // roll 2, crit-fail RNG 0.01 < 0.02 → downgrade
-    const r = resolveChoice(crew, choice, seq(0.0, 0.0, 0.01));
+    crew.skills.Tactical = 5; // Lv5 skill on easy DC — would normally auto-pass
+    const choice = mkChoice({ dc: 'easy' });
+    const r = resolveChoice(crew, choice, seq(0.0)); // rng 0 → roll 1
+    expect(r.roll).toBe(1);
     expect(r.band).toBe('CRIT_FAILURE');
   });
 
-  it('PARTIAL never crits (crit only triggers on SUCCESS/FAILURE base bands)', () => {
+  it('non-nat SUCCESS upgrades to CRIT_SUCCESS when tail-roll < 3%', () => {
+    const crew = mkCrew();
+    crew.skills.Tactical = 5;
+    const choice = mkChoice();
+    // rng 0.7 → roll 15 (not nat-20), crit-success tail rng 0.01 < 0.03 → upgrade
+    const r = resolveChoice(crew, choice, seq(0.7, 0.01));
+    expect(r.roll).toBe(15);
+    expect(r.band).toBe('CRIT_SUCCESS');
+  });
+
+  it('roll 3 + Lv1 skill + hard DC → FAILURE', () => {
+    const crew = mkCrew();
+    const choice = mkChoice({ dc: 'hard' });
+    // rng 0.1 → roll 3 (not nat-1), crit-fail tail skipped
+    const r = resolveChoice(crew, choice, seq(0.1, 0.99));
+    expect(r.roll).toBe(3);
+    // margin = 3 + 2 - 15 = -10 → FAILURE
+    expect(r.margin).toBe(-10);
+    expect(r.band).toBe('FAILURE');
+  });
+
+  it('non-nat FAILURE downgrades to CRIT_FAILURE when tail-roll < 2%', () => {
+    const crew = mkCrew();
+    const choice = mkChoice({ dc: 'hard' });
+    // rng 0.1 → roll 3 (not nat-1), crit-fail tail rng 0.01 < 0.02 → downgrade
+    const r = resolveChoice(crew, choice, seq(0.1, 0.01));
+    expect(r.band).toBe('CRIT_FAILURE');
+  });
+
+  it('PARTIAL never crits (crit only triggers on SUCCESS/FAILURE base bands, or nat-20/nat-1)', () => {
     const crew = mkCrew();
     const choice = mkChoice();
-    // roll 11, margin = 3, base PARTIAL, even with 0.01 crit roll it stays
-    const r = resolveChoice(crew, choice, seq(0.51, 0.41, 0.01));
+    // rng 0.5 → roll 11, margin = 3, base PARTIAL, even with 0.01 crit roll it stays
+    const r = resolveChoice(crew, choice, seq(0.5, 0.01));
     expect(r.band).toBe('PARTIAL');
   });
 });
@@ -296,15 +316,17 @@ describe('bandProbabilities', () => {
     expect(strongWin).toBeGreaterThan(weakWin);
   });
 
-  it('crit tails roughly match configured rates over large samples', () => {
+  it('crit rate at high skill + easy DC is roughly 5% nat-20 + 3% tail', () => {
     const crew = mkCrew();
     crew.skills.Tactical = 5;
     const easyChoice = mkChoice({ dc: 'easy' });
     const probs = bandProbabilities(crew, easyChoice, 20000);
-    // On an easy DC with Lv5 skill, nearly all rolls land SUCCESS; crit tail should be ~3%.
-    // Allow wide tolerance — this is statistical.
+    // With 1d20: nat-20 is 5% of all rolls → auto CRIT_SUCCESS. Remaining 95% of rolls
+    // on easy DC with Lv5 skill almost all land SUCCESS, with a 3% tail-upgrade.
+    // Effective crit rate in the winning bucket: ~5/(5+92) + 3% of 92% ≈ 5% + 2.8% ≈ 7.8%.
+    // Allow wide tolerance for statistical noise.
     const critRate = probs.CRIT_SUCCESS / (probs.CRIT_SUCCESS + probs.SUCCESS);
-    expect(critRate).toBeGreaterThan(0.015);
-    expect(critRate).toBeLessThan(0.045);
+    expect(critRate).toBeGreaterThan(0.055);
+    expect(critRate).toBeLessThan(0.12);
   });
 });

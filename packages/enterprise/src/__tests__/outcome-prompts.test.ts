@@ -75,7 +75,7 @@ describe('buildOutcomeUserTurn', () => {
     expect(out).toContain('CHOICE A');
     expect(out).toContain('Confront him');
     expect(out).toContain('PARTIAL SUCCESS');
-    expect(out).toContain('2d10 = 9');
+    expect(out).toContain('1d20 = 9');
     expect(out).toContain('margin +3');
   });
 
@@ -112,5 +112,29 @@ describe('buildOutcomeUserTurn', () => {
     });
     expect(critFail).toContain('CRITICAL FAILURE');
     expect(critFail).toContain('margin -15');
+  });
+
+  it('adds a Natural 20 drama hint on roll=20', () => {
+    const out = buildOutcomeUserTurn({
+      choiceId: 'A', choiceText: 'x', band: 'CRIT_SUCCESS', margin: 10, roll: 20, factors: baseFactors,
+    });
+    expect(out).toContain('Natural 20');
+    expect(out).toContain('exceptional');
+  });
+
+  it('adds a Natural 1 drama hint on roll=1', () => {
+    const out = buildOutcomeUserTurn({
+      choiceId: 'B', choiceText: 'x', band: 'CRIT_FAILURE', margin: -9, roll: 1, factors: baseFactors,
+    });
+    expect(out).toContain('Natural 1');
+    expect(out).toContain('catastrophic');
+  });
+
+  it('does NOT add drama hint on non-natural rolls', () => {
+    const out = buildOutcomeUserTurn({
+      choiceId: 'A', choiceText: 'x', band: 'SUCCESS', margin: 10, roll: 15, factors: baseFactors,
+    });
+    expect(out).not.toContain('Natural 20');
+    expect(out).not.toContain('Natural 1');
   });
 });

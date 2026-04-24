@@ -231,6 +231,7 @@ function factorBreakdown(crew: CrewMember, choice: Choice): FactorBreakdown {
 
   const rankBonus = RANK_BONUS[crew.rank] ?? 0;
   const dc = DC_BY_DIFFICULTY[choice.dc ?? 'medium'];
+  // 1d20 average roll is 10.5 — round to 11 for integer-friendly badge thresholds.
   const expectedMargin = 11 + skillBonus + repBonus + relBonus + rankBonus - dc;
 
   return {
@@ -263,17 +264,28 @@ function resolveChoice(crew: CrewMember, choice: Choice): { band: OutcomeBand; m
   return { band: r.band, margin: r.margin, factors: r.factors };
 }
 
-/** Same as resolveChoice but also returns the raw 2d10 value so the UI can show the dice. */
+/** Same as resolveChoice but also returns the raw 1d20 value so the UI can show the dice. */
 function rollChoice(crew: CrewMember, choice: Choice): { band: OutcomeBand; margin: number; factors: FactorBreakdown; roll: number } {
   const factors = factorBreakdown(crew, choice);
-  const d1 = 1 + Math.floor(Math.random() * 10);
-  const d2 = 1 + Math.floor(Math.random() * 10);
-  const roll = d1 + d2;
+  const roll = 1 + Math.floor(Math.random() * 20);
   const margin = roll + factors.skill.bonus + factors.reputation.bonus + factors.relationship.bonus + factors.rank.bonus - factors.difficulty.dc;
-  const base = bandForMargin(margin);
-  let band: OutcomeBand = base;
-  if (base === 'SUCCESS' && Math.random() < CRIT_SUCCESS_CHANCE) band = 'CRIT_SUCCESS';
-  else if (base === 'FAILURE' && Math.random() < CRIT_FAILURE_CHANCE) band = 'CRIT_FAILURE';
+
+  // Natural 20 → automatic CRIT_SUCCESS regardless of modifiers or DC.
+  // Natural 1  → automatic CRIT_FAILURE regardless of modifiers or DC.
+  // These are the dramatic moments you want no matter how skilled (or green) the officer is.
+  let band: OutcomeBand;
+  if (roll === 20) {
+    band = 'CRIT_SUCCESS';
+  } else if (roll === 1) {
+    band = 'CRIT_FAILURE';
+  } else {
+    const base = bandForMargin(margin);
+    band = base;
+    // Non-nat-20 can still occasionally crit (rare), non-nat-1 can still occasionally catastrophe.
+    if (base === 'SUCCESS' && Math.random() < CRIT_SUCCESS_CHANCE) band = 'CRIT_SUCCESS';
+    else if (base === 'FAILURE' && Math.random() < CRIT_FAILURE_CHANCE) band = 'CRIT_FAILURE';
+  }
+
   return { band, margin, factors, roll };
 }
 
@@ -1012,7 +1024,7 @@ function renderPlaying(el: HTMLElement): void {
 // ── Outcome banner ─────────────────────────────────
 
 /**
- * Animate the dice roll in place of the choices. Shows the raw 2d10 sum first,
+ * Animate the dice roll in place of the choices. Shows the raw 1d20 roll first,
  * then slides in each modifier one at a time, then the final margin + band.
  * Ends leaving the band banner on screen (no dismiss required — the outcome
  * text will stream in right after).
@@ -1041,7 +1053,7 @@ async function showDiceAnimation(
   choicesEl.innerHTML = `
     <div id="dice-box" style="padding:14px;border:2px solid var(--ltblue);border-radius:10px;background:#0a0a0a">
       <div style="display:flex;align-items:center;gap:12px;margin-bottom:10px">
-        <div class="mono" style="font-size:13px;color:#888">ROLLING 2d10...</div>
+        <div class="mono" style="font-size:13px;color:#888">ROLLING 1d20...</div>
         <div id="dice-roll" class="mono" style="font-size:22px;font-weight:700;color:var(--gold);min-width:40px;text-align:center">?</div>
       </div>
       <div id="dice-mods" style="display:flex;flex-direction:column;gap:3px;font-size:12px;color:#aaa"></div>
@@ -1055,12 +1067,15 @@ async function showDiceAnimation(
   const marginEl = document.getElementById('dice-margin')!;
   const bandEl = document.getElementById('dice-band')!;
 
-  // Spin the roll display briefly
+  // Spin the roll display briefly (values 1-20 to match 1d20 range)
   for (let i = 0; i < 8; i++) {
-    rollEl.textContent = String(2 + Math.floor(Math.random() * 19));
+    rollEl.textContent = String(1 + Math.floor(Math.random() * 20));
     await sleep(50);
   }
   rollEl.textContent = String(roll);
+  // Highlight natural 20 / natural 1 visually
+  if (roll === 20) rollEl.style.color = BAND_COLOR.CRIT_SUCCESS;
+  else if (roll === 1) rollEl.style.color = BAND_COLOR.CRIT_FAILURE;
 
   // Slide in each modifier
   for (const m of mods) {

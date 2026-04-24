@@ -46,9 +46,17 @@ export function buildOutcomeUserTurn(input: BuildOutcomeInput): string {
 
   const marginStr = margin >= 0 ? `+${margin}` : `${margin}`;
 
+  // Flavor hints for nat-20 and nat-1 rolls — the prose should feel appropriately dramatic.
+  const dramaHint =
+    roll === 20
+      ? ' **Natural 20** — this is an exceptional moment. Write it with genuine punch; the officer exceeds what they thought possible.'
+      : roll === 1
+        ? ' **Natural 1** — this is a catastrophic blunder. Real consequence, no sugar-coating.'
+        : '';
+
   return `The player picked **CHOICE ${choiceId}**: "${choiceText}"
 
-They rolled the dice: **2d10 = ${roll}**, modifiers: ${breakdown.join(' · ')} → **margin ${marginStr}** → **${bandLabel}**.
+They rolled: **1d20 = ${roll}**, modifiers: ${breakdown.join(' · ')} → **margin ${marginStr}** → **${bandLabel}**.${dramaHint}
 
 Write the outcome of this attempt, following the Outcome output format from your system instructions: 1-2 sentences of what happens, then a new line with \`CONSEQUENCES: <codes>\`. Stay grounded in the scene you just set up — reference the characters, objects, and stakes specifically.`;
 }

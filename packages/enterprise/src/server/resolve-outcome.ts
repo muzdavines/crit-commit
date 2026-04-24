@@ -85,7 +85,7 @@ export function factorBreakdown(crew: CrewMember, choice: Choice): FactorBreakdo
   const rel = relationshipBonus(crew, choice.involvesNpc ?? null);
   const rank = rankBonus(crew);
   const dc = dcFor(choice);
-  // 2d10 average = 11
+  // 1d20 average = 10.5 — round to 11 for integer-friendly badge thresholds
   const expectedMargin = 11 + skill.bonus + rep.bonus + rel.bonus + rank - dc;
   return {
     skill: { name: choice.skill ?? null, level: skill.level, bonus: skill.bonus },
@@ -120,10 +120,8 @@ export function bandForMargin(margin: number): Exclude<OutcomeBand, 'CRIT_SUCCES
 
 // ── Dice ──────────────────────────────────────────────
 
-function rollTwoD10(rng: () => number = Math.random): number {
-  const d1 = 1 + Math.floor(rng() * 10);
-  const d2 = 1 + Math.floor(rng() * 10);
-  return d1 + d2;
+function rollD20(rng: () => number = Math.random): number {
+  return 1 + Math.floor(rng() * 20);
 }
 
 // ── Resolve ───────────────────────────────────────────
@@ -147,7 +145,7 @@ export function resolveChoice(
   rng: () => number = Math.random,
 ): ResolveResult {
   const factors = factorBreakdown(crew, choice);
-  const roll = rollTwoD10(rng);
+  const roll = rollD20(rng);
   const margin =
     roll +
     factors.skill.bonus +
@@ -156,14 +154,22 @@ export function resolveChoice(
     factors.rank.bonus -
     factors.difficulty.dc;
 
-  const baseBand = bandForMargin(margin);
-
-  // Crit tails: flat % rolls, only upgrade/downgrade from Success / Failure respectively.
-  let band: OutcomeBand = baseBand;
-  if (baseBand === 'SUCCESS' && rng() < CRIT_SUCCESS_CHANCE) {
+  // Natural 20 → automatic CRIT_SUCCESS. Natural 1 → automatic CRIT_FAILURE.
+  // These override the band computation so the dramatic moments always land.
+  let band: OutcomeBand;
+  if (roll === 20) {
     band = 'CRIT_SUCCESS';
-  } else if (baseBand === 'FAILURE' && rng() < CRIT_FAILURE_CHANCE) {
+  } else if (roll === 1) {
     band = 'CRIT_FAILURE';
+  } else {
+    const baseBand = bandForMargin(margin);
+    band = baseBand;
+    // Non-nat crits are rarer, tail-only upgrades/downgrades.
+    if (baseBand === 'SUCCESS' && rng() < CRIT_SUCCESS_CHANCE) {
+      band = 'CRIT_SUCCESS';
+    } else if (baseBand === 'FAILURE' && rng() < CRIT_FAILURE_CHANCE) {
+      band = 'CRIT_FAILURE';
+    }
   }
 
   return { band, margin, roll, factors, summary: factorSummary(factors) };
