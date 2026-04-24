@@ -1,6 +1,7 @@
 import { CrewMember, NarrativeState, Relationship, AssignmentType, DEPARTMENT_HEADS, ScenarioDice, DEPARTMENT_SKILLS, PreviousBeatOutcome } from '../types.js';
 import { getNPCsForDepartment } from './npc-database.js';
 import { buildSeasonContext } from './season-engine.js';
+import { pickNames } from './name-pool.js';
 
 /** Pronouns for a crew member. Falls back to male if gender unset (legacy data). */
 export function pronounsFor(crew: CrewMember): { subject: string; object: string; possessive: string; possessiveAdj: string; reflexive: string; genderLabel: string } {
@@ -380,7 +381,13 @@ export interface PreviousBeat {
   outcomeBand?: PreviousBeatOutcome['band'];
 }
 
-export function buildBeatPrompt(
+/**
+ * Split-message variant for the Anthropic API with prompt caching.
+ * System is identical across beats 1–3 of the same assignment (so the cache hits on beats 2/3).
+ * User carries the dynamic bits: beat number, previous beats, outcome guidance, stage directive,
+ * and (only on beat 1) the guest-character name pool.
+ */
+export function buildBeatMessages(
   crew: CrewMember,
   narrative: NarrativeState,
   assignmentType: AssignmentType,
@@ -388,40 +395,27 @@ export function buildBeatPrompt(
   previousBeats: PreviousBeat[],
   scenarioDice?: ScenarioDice | null,
   previousOutcome?: PreviousBeatOutcome | null,
+): { system: string; user: string } {
+  const system = buildBeatSystem(crew, narrative, assignmentType, scenarioDice);
+  const user = buildBeatUser(crew, beatNumber, previousBeats, previousOutcome, scenarioDice, assignmentType);
+  return { system, user };
+}
+
+function buildBeatSystem(
+  crew: CrewMember,
+  narrative: NarrativeState,
+  assignmentType: AssignmentType,
+  scenarioDice: ScenarioDice | null | undefined,
 ): string {
   const deptHead = DEPARTMENT_HEADS[crew.department];
   const recentTags = (narrative.recentChoiceTags ?? []).slice(-5);
   const personalityNote = recentTags.length > 0
     ? `Recent behavioral tendencies: ${recentTags.join(', ')}`
     : 'No established behavioral pattern yet.';
-
   const deptSkills = DEPARTMENT_SKILLS[crew.department].join(', ');
-
-  const previousSection = previousBeats.length === 0
-    ? 'This is the opening beat of the scenario.'
-    : previousBeats.map((b, i) =>
-        `BEAT ${i + 1} NARRATIVE:\n${b.narrative}\n\nBEAT ${i + 1} CHOICE: ${b.choiceText} (tags: ${b.tags.join(', ')})`
-      ).join('\n\n');
-
-  const outcomeGuidance = previousOutcome
-    ? `
-### PREVIOUS BEAT OUTCOME
-The player chose: "${previousOutcome.choiceText}"
-Result: ${outcomeBandLabel(previousOutcome.band)}
-
-Weave this outcome naturally into the opening of this beat. ${outcomeBandGuidance(previousOutcome.band)}
-`
-    : '';
-
-  const stageGuidance = beatNumber === 1
-    ? 'Set up the scenario. Introduce the situation and stakes. Present the first meaningful decision.'
-    : beatNumber === 2
-      ? 'Complicate things based on the previous choice and its outcome. Raise the stakes. The situation should now be more complex or urgent.'
-      : 'This is the climactic decision. The scenario reaches its critical moment. The next choice determines the outcome.';
-
   const typeFrame = buildAssignmentTypeFrame(assignmentType, crew.department);
-
-  const ingredientsSection = (beatNumber === 1 && scenarioDice)
+  const stagingFrame = buildStagingFrame(crew);
+  const ingredientsSection = scenarioDice
     ? `
 ### SCENARIO INGREDIENTS — combine these into a fresh, original scene
 ${scenarioDice.species ? `- Alien element: ${scenarioDice.species} (${scenarioDice.speciesTraits ?? 'characteristic behaviors'})` : '- No aliens — a human-crew situation'}
@@ -438,9 +432,7 @@ in ${crew.department} (they may encounter the situation peripherally, assist wit
 `
     : '';
 
-  return `## ASSIGNMENT BEAT ${beatNumber} OF 3 — ${assignmentType.replace(/_/g, ' ')}
-
-You are the game master for a Star Trek TNG RPG. Generate beat ${beatNumber} of a 3-beat scenario.
+  return `You are the game master for a Star Trek TNG RPG. You are generating beats for a 3-beat ${assignmentType.replace(/_/g, ' ')} assignment scenario.
 
 ### Character
 - Name: ${crew.name}
@@ -450,16 +442,12 @@ You are the game master for a Star Trek TNG RPG. Generate beat ${beatNumber} of 
 - Reports to: ${deptHead}
 - Background: ${crew.background || 'Standard Starfleet Academy graduate.'}
 - ${personalityNote}
-
-### Previous beats in this scenario
-${previousSection}
-${outcomeGuidance}${typeFrame}${ingredientsSection}
-### Instructions
-${stageGuidance}
+${typeFrame}${stagingFrame}${ingredientsSection}
+### Output format — follow for EVERY beat
 
 Keep the narrative SHORT — 1-2 paragraphs max. The player needs to make a choice quickly.
 
-Each choice you write will be resolved by a skill-check on the player's side — outcomes can be Success, Partial, Silver-Lining failure, or Failure. You MUST provide a full per-band narrative branch for each choice so the game can show the right aftermath. Calibrate DC to a junior officer: most meaningful choices are \`medium\` or \`hard\`. Only use \`easy\` for choices the character is already trained for; only use \`very_hard\` for reaches that clearly exceed their station.
+Each choice will be resolved by a skill-check on the player's side — outcomes can be Success, Partial, Silver-Lining failure, or Failure. You MUST provide a full per-band narrative branch for each choice so the game can show the right aftermath. Calibrate DC to a junior officer: most meaningful choices are \`medium\` or \`hard\`. Only use \`easy\` for choices the character is already trained for; only use \`very_hard\` for reaches that clearly exceed their station.
 
 Return your response in this EXACT format:
 
@@ -484,36 +472,109 @@ FAILURE: [1-2 sentences of clean failure — don't be cruel, but don't sugar-coa
 FAILURE_CONSEQUENCES: [codes like bold-1, reprimand, rel_worf_respect-1]
 
 CHOICE B: [choice text]
-TAGS: [tags]
-DC: [...]
-SKILL: [...]
-LEANS: [...]
-INVOLVES_NPC: [...]
-SUCCESS: [...]
-SUCCESS_CONSEQUENCES: [...]
-PARTIAL: [...]
-PARTIAL_CONSEQUENCES: [...]
-SILVER_LINING: [...]
-SILVER_LINING_CONSEQUENCES: [...]
-FAILURE: [...]
-FAILURE_CONSEQUENCES: [...]
+(same structure)
 
 CHOICE C: [choice text]
-TAGS: [tags]
-DC: [...]
-SKILL: [...]
-LEANS: [...]
-INVOLVES_NPC: [...]
-SUCCESS: [...]
-SUCCESS_CONSEQUENCES: [...]
-PARTIAL: [...]
-PARTIAL_CONSEQUENCES: [...]
-SILVER_LINING: [...]
-SILVER_LINING_CONSEQUENCES: [...]
-FAILURE: [...]
-FAILURE_CONSEQUENCES: [...]
+(same structure)
 
 Tone: TNG-appropriate (PG), canon characters in-character, no real-world code references.`;
+}
+
+function buildBeatUser(
+  crew: CrewMember,
+  beatNumber: number,
+  previousBeats: PreviousBeat[],
+  previousOutcome: PreviousBeatOutcome | null | undefined,
+  scenarioDice: ScenarioDice | null | undefined,
+  _assignmentType: AssignmentType,
+): string {
+  const previousSection = previousBeats.length === 0
+    ? 'This is the opening beat of the scenario.'
+    : previousBeats.map((b, i) =>
+        `BEAT ${i + 1} NARRATIVE:\n${b.narrative}\n\nBEAT ${i + 1} CHOICE: ${b.choiceText} (tags: ${b.tags.join(', ')})`
+      ).join('\n\n');
+
+  const outcomeGuidance = previousOutcome
+    ? `
+### PREVIOUS BEAT OUTCOME
+The player chose: "${previousOutcome.choiceText}"
+Result: ${outcomeBandLabel(previousOutcome.band)}
+
+Weave this outcome naturally into the opening of this beat. ${outcomeBandGuidance(previousOutcome.band)}
+`
+    : '';
+
+  const stageGuidance = beatNumber === 1
+    ? 'Set up the scenario. Introduce the situation and stakes. Present the first meaningful decision.'
+    : beatNumber === 2
+      ? 'Complicate things based on the previous choice and its outcome. Raise the stakes. The situation should now be more complex or urgent.'
+      : 'This is the climactic decision. The scenario reaches its critical moment. The next choice determines the outcome.';
+
+  // Name pool only on beat 1 — later beats use characters already introduced.
+  const namePoolFrame = beatNumber === 1 ? buildNamePoolFrame(scenarioDice?.species ?? null) : '';
+
+  return `## BEAT ${beatNumber} OF 3
+
+### Previous beats in this scenario
+${previousSection}
+${outcomeGuidance}${namePoolFrame}
+### Instructions for this beat
+${stageGuidance}`;
+}
+
+/** @deprecated Use buildBeatMessages for prompt caching. This concatenates for CLI fallback. */
+export function buildBeatPrompt(
+  crew: CrewMember,
+  narrative: NarrativeState,
+  assignmentType: AssignmentType,
+  beatNumber: number,
+  previousBeats: PreviousBeat[],
+  scenarioDice?: ScenarioDice | null,
+  previousOutcome?: PreviousBeatOutcome | null,
+): string {
+  const { system, user } = buildBeatMessages(
+    crew, narrative, assignmentType, beatNumber, previousBeats, scenarioDice, previousOutcome,
+  );
+  return `${system}\n\n${user}`;
+}
+
+
+/**
+ * Returns a staging directive that prevents the awkward "department head
+ * standing silently while the player decides" pattern. Gives the AI permission
+ * (and structure) to put the head off-screen, actively involved, or absent.
+ */
+function buildStagingFrame(crew: CrewMember): string {
+  const head = DEPARTMENT_HEADS[crew.department];
+  return `
+### STAGING — DEPARTMENT HEAD PRESENCE
+${head} is the player's supervisor, but MUST NOT be a silent physical witness watching the player decide. Pick ONE staging mode for this beat and commit to it:
+
+- **Off-ship/off-screen directive**: ${head} gives orders via comms ("${head} to ${crew.name} — ...") then cuts off, trusting the player to execute alone or with peers. Useful when the player is in a different area of the ship or away.
+- **Active collaboration**: ${head} is working the same problem alongside the player — not supervising, but contributing in parallel (handling one task while the player handles another). Give ${head} real lines and real actions in the scene.
+- **Brief appearance then exit**: ${head} arrives, sets context or assigns the problem, then leaves for something more urgent. The player is on their own for the decision.
+- **Absent entirely**: ${head} is in a staff meeting / off-ship / unavailable. The player handles this with peers or solo. Peers can be canon NPCs or named guest crewmen.
+
+Avoid: "${head} watches silently as ${crew.name} deliberates." That is cinematically awkward and makes the player feel babysat. If ${head} is physically present in the scene, they must be doing something concrete — issuing an order, cursing at a console, arguing with a guest, giving the player a command that the player must then decide how to execute.
+`;
+}
+
+/**
+ * Returns a batch of 20ish name suggestions, lightly biased toward the featured
+ * species for this scenario. The AI is told to pick from these for any guest
+ * character — prevents the "Elara and Voss every time" problem without making
+ * us track names across sessions.
+ */
+function buildNamePoolFrame(featuredSpecies: string | null): string {
+  const names = pickNames(22, featuredSpecies);
+  return `
+### GUEST CHARACTER NAME POOL
+When introducing a NEW named guest character (not a canon NPC), pick their name from this shuffled pool. Do not reuse "Elara", "Voss", or other generic defaults unless they actually appear in this list — use what's here:
+
+${names.map(n => `  - ${n}`).join('\n')}
+
+Pick names that fit the character's role (an ambassador needs a title, a junior ensign does not). You may adapt a family name slightly if needed (e.g., combine a first name from one entry with a surname from another). Canon NPCs keep their canon names — this pool is ONLY for brand-new characters.
+`;
 }
 
 /**
@@ -585,31 +646,51 @@ function outcomeBandGuidance(band: PreviousBeatOutcome['band']): string {
   }
 }
 
+/** Split-message variant for the API. System = stable officer/voice rules (cached); user = beat recap + consequences. */
+export function buildResolutionMessages(
+  crew: CrewMember,
+  _assignmentType: AssignmentType,
+  allBeats: PreviousBeat[],
+  cumulativeConsequences: string[],
+): { system: string; user: string } {
+  const deptHead = DEPARTMENT_HEADS[crew.department];
+  const pn = pronounsFor(crew);
+
+  const system = `You are writing the closing scene of a Star Trek TNG episode. This is prose fiction — 2-3 paragraphs, 150-200 words, written as the last beat of a short story.
+
+### Officer
+${crew.rank} ${crew.name} of ${crew.department}, reporting to ${deptHead}. ${crew.name} is ${pn.genderLabel} — use ${pn.subject}/${pn.object}/${pn.possessiveAdj} pronouns consistently.
+
+### Voice & rules
+- PG, TNG-appropriate tone. Canon characters in character.
+- The scene should show how ${crew.name} is affected — tie narrative beats to any consequences: commendation → senior officer acknowledges them; reprimand → awkward debrief; reputation shift → a moment reinforcing that trait; relationship change → brief interaction showing it.
+- End on the quiet beat after the action settles.
+- WRITE THE SCENE. Do not acknowledge this prompt. Do not summarize. Do not say "here is the resolution" or anything meta. Your entire response must be the narrative text itself, starting with the scene. Example openings: "The corridor lights returned to normal as..." or "${crew.name} stood in the observation lounge as..."`;
+
+  const beatsRecap = allBeats.map((b, i) => {
+    const outcomeLine = b.outcomeBand ? `\n  OUTCOME: ${outcomeBandLabel(b.outcomeBand)}` : '';
+    return `BEAT ${i + 1}: ${b.narrative.replace(/\n+/g, ' ').slice(0, 300)}...\n  CHOSE: ${b.choiceText}${outcomeLine}`;
+  }).join('\n\n');
+
+  const user = `### The 3-beat scenario just completed
+
+${beatsRecap}
+
+### Consequences applied
+${cumulativeConsequences.length > 0 ? cumulativeConsequences.join(', ') : 'minimal'}
+
+### Now write the closing scene (150-200 words of prose).`;
+
+  return { system, user };
+}
+
+/** @deprecated Use buildResolutionMessages for prompt caching. Kept for back-compat / CLI concatenation. */
 export function buildResolutionPrompt(
   crew: CrewMember,
   assignmentType: AssignmentType,
   allBeats: PreviousBeat[],
   cumulativeConsequences: string[],
 ): string {
-  const deptHead = DEPARTMENT_HEADS[crew.department];
-  const beatsRecap = allBeats.map((b, i) => {
-    const outcomeLine = b.outcomeBand ? `\n  OUTCOME: ${outcomeBandLabel(b.outcomeBand)}` : '';
-    return `BEAT ${i + 1}: ${b.narrative.replace(/\n+/g, ' ').slice(0, 300)}...\n  CHOSE: ${b.choiceText}${outcomeLine}`;
-  }).join('\n\n');
-
-  const pn = pronounsFor(crew);
-  return `You are writing the closing scene of a Star Trek TNG episode. This is prose fiction — write it as the last 2-3 paragraphs of a short story.
-
-The officer is ${crew.rank} ${crew.name} of ${crew.department}, reporting to ${deptHead}. ${crew.name} is ${pn.genderLabel} — use ${pn.subject}/${pn.object}/${pn.possessiveAdj} pronouns consistently. They just completed a 3-beat scenario:
-
-${beatsRecap}
-
-Consequences that resulted from their choices: ${cumulativeConsequences.length > 0 ? cumulativeConsequences.join(', ') : 'minimal'}
-
-Write a short resolution scene (150-200 words) that shows:
-- How the situation ended
-- How ${crew.name} is affected — tie it to the consequences above (commendation → senior officer acknowledges them; reprimand → awkward debrief; reputation shift → a moment reinforcing that trait; relationship change → brief interaction showing it)
-- The quiet beat after the action settles
-
-WRITE THE SCENE. Do not acknowledge this prompt. Do not summarize. Do not say "here is the resolution" or anything meta. Your entire response must be the narrative text itself, starting with the scene. Example start: "The corridor lights returned to normal as..." or "${crew.name} stood in the observation lounge as..." — begin directly with the prose.`;
+  const { system, user } = buildResolutionMessages(crew, assignmentType, allBeats, cumulativeConsequences);
+  return `${system}\n\n${user}`;
 }

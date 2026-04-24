@@ -832,8 +832,16 @@ function startBackgroundGeneration(type: string): void {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ assignmentType: type, crewId, beatNumber: 1, previousBeats: [] }),
   })
-    .then(res => {
-      if (!res.ok) throw new Error('Generation failed');
+    .then(async res => {
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body?.error) detail = body.error;
+          if (body?.raw) detail += ` — raw: ${String(body.raw).slice(0, 120)}`;
+        } catch { /* not json */ }
+        throw new Error(detail);
+      }
       return res.json();
     })
     .then(beat => {
@@ -842,6 +850,7 @@ function startBackgroundGeneration(type: string): void {
       if (screen.id === 'assignments') renderAll();
     })
     .catch(err => {
+      console.error('[startBackgroundGeneration] failed:', err);
       pendingSceneError = err.message || 'Generation failed';
       pendingScene = null;
       if (screen.id === 'assignments') renderAll();
@@ -1212,11 +1221,20 @@ async function makeBeatChoice(choiceIndex: number): Promise<void> {
           previousBeatOutcome: lastBeatOutcome,
         }),
       });
-      if (!res.ok) throw new Error('Generation failed');
+      if (!res.ok) {
+        let detail = `HTTP ${res.status}`;
+        try {
+          const body = await res.json();
+          if (body?.error) detail = body.error;
+          if (body?.raw) detail += ` — raw: ${String(body.raw).slice(0, 120)}`;
+        } catch { /* not json */ }
+        throw new Error(detail);
+      }
       activeBeat = await res.json();
       startPlayingBeat(currentBeat + 1);
-    } catch (e) {
-      alert('Failed to generate next beat. Returning to assignments.');
+    } catch (e: any) {
+      console.error('[generate-next] failed:', e);
+      alert(`Failed to generate next beat: ${e?.message ?? e}. Returning to assignments.`);
       screen = { id: 'assignments' };
       renderAll();
     }

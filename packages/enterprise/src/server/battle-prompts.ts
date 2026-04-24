@@ -13,13 +13,37 @@ import { pronounsFor } from './scene-prompts.js';
 
 // ── Intro prompt: enemy + 4 directives ────────────────
 
-export function buildBattleIntroPrompt(
+/** Split-message variant for API + caching. Character/voice in system, scenario specifics in user. */
+export function buildBattleIntroMessages(
   crew: CrewMember,
   scenarioDice: ScenarioDice | null,
-): string {
+): { system: string; user: string } {
   const pn = pronounsFor(crew);
   const deptHead = DEPARTMENT_HEADS[crew.department];
   const stationRole = STATION_ROLES[crew.department] ?? 'your station';
+
+  const system = `You are the game master for a Star Trek TNG RPG. You generate the opening context for 4-phase tactical space battles: the enemy description + 4 bridge directives, one per phase.
+
+### Character
+- Name: ${crew.name}, ${pn.genderLabel}
+- Rank: ${crew.rank}
+- Department: ${crew.department} — assigned to ${stationRole}
+- Reports to: ${deptHead}
+
+### Output format — follow EXACTLY
+ENEMY_NAME: [short name, e.g. "IRW Terix" or "Cardassian Galor-class"]
+ENEMY_CLASSIFICATION: [ship class + species, e.g. "Romulan Warbird"]
+ENEMY_DESCRIPTION: [one-line tactical summary — what they bring to the fight]
+SETTING: [one-line where/why, e.g. "Responding to a distress call near the Neutral Zone"]
+DIRECTIVE_APPROACH: [${deptHead}'s one-sentence order as the enemy comes into range. Address "Ensign" or by rank. Under 20 words.]
+DIRECTIVE_CONTACT: [one-sentence order at the first exchange of fire. Under 20 words.]
+DIRECTIVE_CLIMAX: [one-sentence order at the decisive moment. Under 20 words.]
+DIRECTIVE_AFTERMATH: [one-sentence order as the fight winds down. Under 20 words.]
+
+### Tone
+- PG, TNG-appropriate
+- Canon characters stay in-character; Worf is measured and direct, La Forge is quick and technical, Riker is confident, Data is precise, Crusher is calm, Picard is authoritative
+- No references to real code, files, or projects`;
 
   const dice = scenarioDice
     ? `
@@ -34,44 +58,44 @@ ${scenarioDice.species ? `- Hostile species: ${scenarioDice.species} — ${scena
 - Hostile species: pick from Romulan, Cardassian, Ferengi, Klingon hardliner, or an unnamed alien
 - Setting: a region appropriate to TNG (Neutral Zone, Badlands, open space, near an outpost)`;
 
-  return `## SPACE BATTLE — INTRO GENERATION
-
-You are the game master for a Star Trek TNG RPG. Generate the opening context for a 4-phase tactical space battle.
-
-### Character
-- Name: ${crew.name}, ${pn.genderLabel}
-- Rank: ${crew.rank}
-- Department: ${crew.department} — assigned to ${stationRole}
-- Reports to: ${deptHead}
+  const user = `## SPACE BATTLE — INTRO GENERATION
 ${dice}
 
-### Instructions
-Generate the setup for a space battle. Return your response in this EXACT format:
+Now produce the enemy description and the 4 directives following the EXACT format defined in the system.`;
 
-ENEMY_NAME: [short name, e.g. "IRW Terix" or "Cardassian Galor-class"]
-ENEMY_CLASSIFICATION: [ship class + species, e.g. "Romulan Warbird"]
-ENEMY_DESCRIPTION: [one-line tactical summary — what they bring to the fight]
-SETTING: [one-line where/why, e.g. "Responding to a distress call near the Neutral Zone"]
-DIRECTIVE_APPROACH: [${deptHead}'s one-sentence order as the enemy comes into range. Address "Ensign" or by rank. Under 20 words.]
-DIRECTIVE_CONTACT: [one-sentence order at the first exchange of fire. Under 20 words.]
-DIRECTIVE_CLIMAX: [one-sentence order at the decisive moment. Under 20 words.]
-DIRECTIVE_AFTERMATH: [one-sentence order as the fight winds down. Under 20 words.]
+  return { system, user };
+}
 
-### Tone
-- PG, TNG-appropriate
-- Canon characters stay in-character; Worf is measured and direct, La Forge is quick and technical, Riker is confident, Data is precise, Crusher is calm, Picard is authoritative
-- No references to real code, files, or projects`;
+/** @deprecated Use buildBattleIntroMessages for prompt caching / API. */
+export function buildBattleIntroPrompt(
+  crew: CrewMember,
+  scenarioDice: ScenarioDice | null,
+): string {
+  const { system, user } = buildBattleIntroMessages(crew, scenarioDice);
+  return `${system}\n\n${user}`;
 }
 
 // ── Aftermath prompt: closing prose ────────────────────
 
-export function buildBattleAftermathPrompt(
+/** Split-message variant. System = officer voice/rules; user = per-battle summary + log. */
+export function buildBattleAftermathMessages(
   crew: CrewMember,
   state: BattleState,
   outcome: BattleOutcome,
-): string {
+): { system: string; user: string } {
   const pn = pronounsFor(crew);
   const deptHead = DEPARTMENT_HEADS[crew.department];
+
+  const system = `You are writing the closing scene of a Star Trek TNG space-battle episode. Prose fiction — 2-3 paragraphs, 150-200 words.
+
+### Officer
+${crew.rank} ${crew.name}, ${pn.genderLabel}. ${crew.department} department, reports to ${deptHead}. Use ${pn.subject}/${pn.object}/${pn.possessiveAdj} pronouns.
+
+### Voice & rules
+- PG, TNG-appropriate. Canon characters in-character.
+- Show the quiet moment after the fight, on the ship — ${crew.name}'s direct experience (what ${pn.subject} saw, heard, did).
+- Include a brief acknowledgment from ${deptHead} or the captain that fits the outcome (proud, grim, or disappointed).
+- WRITE THE SCENE. Do not acknowledge this prompt. Do not say "here is the aftermath" or anything meta. Begin directly with the prose — something like "The phaser whine faded and..." or "${crew.name} unclenched ${pn.possessiveAdj} hands from the console as..." Your entire response must be the narrative.`;
 
   const logRecap = state.log
     .map(
@@ -87,29 +111,38 @@ export function buildBattleAftermathPrompt(
     in_progress: 'INCONCLUSIVE',
   }[outcome.status];
 
-  return `You are writing the closing scene of a Star Trek TNG space-battle episode. This is prose fiction — the last 2-3 paragraphs of a short story.
+  const debriefNote = outcome.consequences.includes('commendation')
+    ? 'Include a note of commendation tucked into the debrief.'
+    : outcome.consequences.includes('reprimand')
+      ? `Include a tense debrief where ${pn.possessiveAdj} decisions are questioned.`
+      : 'Include a standard debrief.';
 
-### Officer
-${crew.rank} ${crew.name}, ${pn.genderLabel}. ${crew.department} department, reports to ${deptHead}. Use ${pn.subject}/${pn.object}/${pn.possessiveAdj} pronouns.
-
-### Battle summary
+  const user = `### Battle summary
 Enemy: ${state.enemy.classification} — ${state.enemy.description}
 Setting: ${state.setting}
 Outcome: ${statusLabel}
 Final ship status: shields ${state.shield}/${state.shieldMax}, hull ${state.hull}/${state.hullMax}, casualties ${state.casualties}
 Final enemy hull: ${state.enemy.hull}/${state.enemy.hullMax}
 
-Battle log:
+### Battle log
 ${logRecap}
 
-### Instructions
-Write 150-200 words of prose that shows:
-- The quiet moment after the fight, on the ship
-- ${crew.name}'s direct experience — what ${pn.subject} saw, heard, did
-- A brief acknowledgment from ${deptHead} or the captain that fits the outcome (proud, grim, or disappointed)
-- ${outcome.consequences.includes('commendation') ? 'A note of commendation tucked into the debrief' : outcome.consequences.includes('reprimand') ? 'A tense debrief where ${pn.possessiveAdj} decisions are questioned' : 'A standard debrief'}
+### Debrief tone for this battle
+${debriefNote}
 
-WRITE THE SCENE. Do not acknowledge this prompt. Do not say "here is the aftermath" or anything meta. Begin directly with the prose — something like "The phaser whine faded and..." or "${crew.name} unclenched ${pn.possessiveAdj} hands from the console as...". Your entire response must be the narrative.`;
+Now write the closing scene.`;
+
+  return { system, user };
+}
+
+/** @deprecated Use buildBattleAftermathMessages for prompt caching / API. */
+export function buildBattleAftermathPrompt(
+  crew: CrewMember,
+  state: BattleState,
+  outcome: BattleOutcome,
+): string {
+  const { system, user } = buildBattleAftermathMessages(crew, state, outcome);
+  return `${system}\n\n${user}`;
 }
 
 // ── Helpers ───────────────────────────────────────────

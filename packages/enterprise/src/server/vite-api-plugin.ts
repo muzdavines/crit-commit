@@ -1,13 +1,21 @@
 import type { Plugin } from 'vite';
 import * as fs from 'fs';
 import * as path from 'path';
-import { execFile } from 'child_process';
 import { resolvePath, SAVE_DIR, CREW_FILE } from '../constants.js';
-import { buildAssignmentPrompt, buildBeatPrompt, buildResolutionPrompt } from './scene-prompts.js';
+import {
+  buildAssignmentPrompt,
+  buildBeatMessages,
+  buildResolutionMessages,
+} from './scene-prompts.js';
 import { AssignmentType } from '../types.js';
 import { rollScenario } from './scenario-elements.js';
-import { buildBattleIntroPrompt, buildBattleAftermathPrompt, parseBattleIntro } from './battle-prompts.js';
+import {
+  buildBattleIntroMessages,
+  buildBattleAftermathMessages,
+  parseBattleIntro,
+} from './battle-prompts.js';
 import { initBattleState, drawHand, availableCards } from './battle-engine.js';
+import { generate } from './anthropic-client.js';
 
 const saveDir = resolvePath(SAVE_DIR);
 const NARRATIVE_FILE = 'narrative.json';
@@ -58,21 +66,14 @@ function handleEndpoint(filename: string, defaultJson: string) {
   };
 }
 
-// ── Claude CLI Scene Generation ──────────────────────
+// ── Scene Generation helper ───────────────────────────
+// All generation goes through generate() in anthropic-client.ts, which tries the API
+// (with prompt caching) first and falls back to the Claude CLI if the key is missing
+// or the API fails.
 
-function generateWithClaude(prompt: string): Promise<string> {
-  return new Promise((resolve, reject) => {
-    execFile('claude', ['-p', prompt, '--model', 'sonnet'], {
-      timeout: 120000,
-      maxBuffer: 4 * 1024 * 1024,
-    }, (error, stdout, stderr) => {
-      if (error) {
-        reject(new Error(`Claude CLI failed: ${error.message}\nstderr: ${stderr}`));
-      } else {
-        resolve(stdout);
-      }
-    });
-  });
+async function generateText(system: string, user: string): Promise<string> {
+  const { text } = await generate({ system, user });
+  return text;
 }
 
 interface ParsedChoice {
@@ -211,9 +212,10 @@ export function enterpriseApiPlugin(): Plugin {
             };
 
             const basePrompt = buildAssignmentPrompt(crew as any, narrative as any, assignmentType as AssignmentType);
-            const fullPrompt = basePrompt + '\n\nIMPORTANT: Return your response in this EXACT format:\n\nNARRATIVE:\n[Your 2-4 paragraph scene text here]\n\nCHOICE A: [choice text]\nTAGS: [comma-separated personality tags]\nCONSEQUENCES: [comma-separated consequence codes like cautious+1, commendation, rel_laforge_respect+1]\n\nCHOICE B: [choice text]\nTAGS: [comma-separated tags]\nCONSEQUENCES: [comma-separated codes]\n\nCHOICE C: [choice text]\nTAGS: [comma-separated tags]\nCONSEQUENCES: [comma-separated codes]';
+            const system = basePrompt + '\n\nIMPORTANT: Return your response in this EXACT format:\n\nNARRATIVE:\n[Your 2-4 paragraph scene text here]\n\nCHOICE A: [choice text]\nTAGS: [comma-separated personality tags]\nCONSEQUENCES: [comma-separated consequence codes like cautious+1, commendation, rel_laforge_respect+1]\n\nCHOICE B: [choice text]\nTAGS: [comma-separated tags]\nCONSEQUENCES: [comma-separated codes]\n\nCHOICE C: [choice text]\nTAGS: [comma-separated tags]\nCONSEQUENCES: [comma-separated codes]';
+            const user = 'Produce the scene now, following the EXACT format.';
 
-            const response = await generateWithClaude(fullPrompt);
+            const response = await generateText(system, user);
             const scene = parseSceneResponse(response);
             if (!scene) {
               console.error('[generate-scene] Parse failed. Raw response:', response.slice(0, 500));
@@ -276,7 +278,7 @@ export function enterpriseApiPlugin(): Plugin {
               ? rollScenario(assignmentType as AssignmentType, narrative.recentRolls ?? [])
               : null);
 
-            const prompt = buildBeatPrompt(
+            const { system, user } = buildBeatMessages(
               crew as any,
               narrative as any,
               assignmentType as AssignmentType,
@@ -285,7 +287,7 @@ export function enterpriseApiPlugin(): Plugin {
               scenarioDice,
               previousBeatOutcome || null,
             );
-            const response = await generateWithClaude(prompt);
+            const response = await generateText(system, user);
             const scene = parseSceneResponse(response);
             if (!scene) {
               console.error('[generate-beat] Parse failed. Raw response:', response.slice(0, 500));
@@ -337,8 +339,13 @@ export function enterpriseApiPlugin(): Plugin {
             const crew = roster.crew.find((c: any) => c.id === crewId);
             if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            const prompt = buildResolutionPrompt(crew as any, assignmentType as AssignmentType, allBeats || [], cumulativeConsequences || []);
-            const response = await generateWithClaude(prompt);
+            const { system, user } = buildResolutionMessages(
+              crew as any,
+              assignmentType as AssignmentType,
+              allBeats || [],
+              cumulativeConsequences || [],
+            );
+            const response = await generateText(system, user);
 
             res.end(JSON.stringify({
               narrative: response.trim(),
@@ -388,8 +395,8 @@ export function enterpriseApiPlugin(): Plugin {
             const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : { recentRolls: [] };
             const dice = rollScenario(AssignmentType.SPACE_BATTLE, narrative.recentRolls ?? []);
 
-            const prompt = buildBattleIntroPrompt(crew, dice);
-            const response = await generateWithClaude(prompt);
+            const { system, user } = buildBattleIntroMessages(crew, dice);
+            const response = await generateText(system, user);
             const parsed = parseBattleIntro(response);
             if (!parsed) {
               console.error('[battle/start] Parse failed. Raw response:', response.slice(0, 500));
@@ -486,8 +493,8 @@ export function enterpriseApiPlugin(): Plugin {
             const crew = roster.crew.find((c: any) => c.id === crewId);
             if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            const prompt = buildBattleAftermathPrompt(crew, state, outcome);
-            const response = await generateWithClaude(prompt);
+            const { system, user } = buildBattleAftermathMessages(crew, state, outcome);
+            const response = await generateText(system, user);
 
             res.end(JSON.stringify({
               narrative: response.trim(),
