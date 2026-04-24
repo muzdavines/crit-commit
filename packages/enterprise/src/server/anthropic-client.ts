@@ -64,7 +64,11 @@ export async function generate(input: GenerateInput): Promise<GenerateResult> {
       return { ...result, elapsedMs: Date.now() - started };
     } catch (err: any) {
       if (input.apiOnly) throw err;
-      console.warn(`[anthropic] API call failed (${err?.status ?? '?'}): ${err?.message}. Falling back to CLI.`);
+      const useColor = !process.env.NO_COLOR && process.stdout.isTTY !== false;
+      const paint = (c: string, s: string) => (useColor ? `${c}${s}\x1b[0m` : s);
+      console.warn(
+        `${paint('\x1b[33m', '[anthropic]')} API call failed (${err?.status ?? '?'}): ${err?.message}. Falling back to CLI.`,
+      );
       // fall through to CLI
     }
   } else if (input.apiOnly) {
@@ -91,6 +95,7 @@ async function generateViaApi(
   a: Anthropic,
   input: GenerateInput,
 ): Promise<Omit<GenerateResult, 'elapsedMs'>> {
+  const apiStart = Date.now();
   const model = input.model ?? DEFAULT_MODEL;
   const maxTokens = input.maxTokens ?? DEFAULT_MAX_TOKENS;
 
@@ -131,10 +136,13 @@ async function generateViaApi(
 
   const cacheSummary =
     cache.hit || cache.created
-      ? ` [cache: +${cache.created ?? 0} created, ${cache.hit ?? 0} hit]`
-      : '';
+      ? `  cache: +${cache.created ?? 0} new / ${cache.hit ?? 0} hit`
+      : '  cache: miss';
+  const elapsedSec = ((Date.now() - apiStart) / 1000).toFixed(2);
+  const useColor = !process.env.NO_COLOR && process.stdout.isTTY !== false;
+  const paint = (c: string, s: string) => (useColor ? `${c}${s}\x1b[0m` : s);
   console.log(
-    `[anthropic] API ${model} · in ${usage.input_tokens} / out ${usage.output_tokens} · ${prior.length} prior turns${cacheSummary}`,
+    `${paint('\x1b[34m', '[anthropic]')} ${paint('\x1b[1m', model)}  in=${usage.input_tokens} out=${usage.output_tokens}  turns=${prior.length}${cacheSummary}  (${elapsedSec}s)`,
   );
 
   const history = appendToHistory(input, text);
@@ -167,14 +175,18 @@ async function generateViaCli(input: GenerateInput): Promise<string> {
         maxBuffer: 4 * 1024 * 1024,
       },
       (error, stdout, stderr) => {
-        const elapsed = ((Date.now() - started) / 1000).toFixed(1);
+        const elapsed = ((Date.now() - started) / 1000).toFixed(2);
+        const useColor = !process.env.NO_COLOR && process.stdout.isTTY !== false;
+        const paint = (c: string, s: string) => (useColor ? `${c}${s}\x1b[0m` : s);
         if (error) {
           const kind = (error as any).killed ? 'timed out' : 'failed';
-          console.error(`[claude-cli] ${kind} after ${elapsed}s: ${error.message}`);
-          if (stderr) console.error(`[claude-cli] stderr: ${stderr.slice(0, 500)}`);
+          console.error(`${paint('\x1b[31m', '[claude-cli]')} ${kind} after ${elapsed}s: ${error.message}`);
+          if (stderr) console.error(`${paint('\x1b[31m', '[claude-cli]')} stderr: ${stderr.slice(0, 500)}`);
           reject(new Error(`Claude CLI ${kind} after ${elapsed}s: ${error.message}`));
         } else {
-          console.log(`[claude-cli] generated in ${elapsed}s (${stdout.length} chars, ${history.length} prior turns)`);
+          console.log(
+            `${paint('\x1b[36m', '[claude-cli]')} generated  chars=${stdout.length}  turns=${history.length}  (${elapsed}s)`,
+          );
           resolve(stdout);
         }
       },

@@ -18,6 +18,13 @@ import {
 import { initBattleState, drawHand, availableCards } from './battle-engine.js';
 import { generate, ConversationTurn } from './anthropic-client.js';
 import { buildOutcomeUserTurn, parseOutcomeResponse } from './outcome-prompts.js';
+import {
+  logRequestStart,
+  logRequestEnd,
+  logRequestError,
+  logStats,
+  logInfo,
+} from './log.js';
 
 const saveDir = resolvePath(SAVE_DIR);
 const NARRATIVE_FILE = 'narrative.json';
@@ -175,6 +182,11 @@ export function enterpriseApiPlugin(): Plugin {
   return {
     name: 'enterprise-api',
     configureServer(server) {
+      const keySet = !!process.env.ANTHROPIC_API_KEY;
+      logInfo('enterprise-api', keySet
+        ? 'plugin loaded — ANTHROPIC_API_KEY set, API path enabled (CLI fallback available)'
+        : 'plugin loaded — ANTHROPIC_API_KEY not set, using Claude CLI only');
+
       server.middlewares.use('/api/crew', handleEndpoint(CREW_FILE, '{"version":1,"crew":[],"lastSaved":""}'));
       server.middlewares.use('/api/narrative', handleEndpoint(NARRATIVE_FILE, '{"version":1,"activeScene":null,"completedAssignments":[],"recentChoiceTags":[],"stardateLog":[],"currentSeason":null,"completedSeasons":[],"personalArc":"","personalArcProgress":[],"lastSaved":0}'));
       server.middlewares.use('/api/scenes', handleEndpoint(SCENE_QUEUE_FILE, '{"scenes":[]}'));
@@ -268,55 +280,79 @@ export function enterpriseApiPlugin(): Plugin {
               scenarioDice: providedDice,
               history: providedHistory,
             } = JSON.parse(body);
-            const crewRaw = readFile(CREW_FILE);
-            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
-            const crew = roster.crew.find((c: any) => c.id === crewId);
-            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
-
-            const narrativeRaw = readFile(NARRATIVE_FILE);
-            const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
-              version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
-              stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
-            };
-
-            // Roll scenario dice on beat 1 if not provided; pass through on later beats
-            const scenarioDice = providedDice ?? (beatNumber === 1
-              ? rollScenario(assignmentType as AssignmentType, narrative.recentRolls ?? [])
-              : null);
-
-            const system = buildAssignmentSystem(
-              crew as any,
-              narrative as any,
-              assignmentType as AssignmentType,
-              scenarioDice,
-            );
-            const user = buildBeatUserTurn(beatNumber, scenarioDice);
-
-            const gen = await generate({
-              system,
-              messages: (providedHistory ?? []) as ConversationTurn[],
-              user,
+            const logCtx = logRequestStart('POST', '/api/generate-beat', {
+              crew: crewId, type: assignmentType, beat: beatNumber,
+              turns: (providedHistory ?? []).length,
             });
-            const scene = parseSceneResponse(gen.text);
-            if (!scene) {
-              console.error('[generate-beat] Parse failed. Raw response:', gen.text.slice(0, 500));
-              res.statusCode = 500;
-              res.end(JSON.stringify({ error: 'Failed to parse beat response', raw: gen.text.slice(0, 200) }));
-              return;
-            }
+            try {
+              const crewRaw = readFile(CREW_FILE);
+              const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+              const crew = roster.crew.find((c: any) => c.id === crewId);
+              if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            res.end(JSON.stringify({
-              beatNumber,
-              narrative: scene.narrative,
-              choices: scene.choices,
-              scenarioDice,    // Return to client so it can pass back for beats 2/3 + resolution
-              history: gen.history,  // Updated conversation — client replays this on next call
-              via: gen.via,
-              elapsedMs: gen.elapsedMs,
-              generatedAt: Date.now(),
-            }));
+              const narrativeRaw = readFile(NARRATIVE_FILE);
+              const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
+                version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
+                stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
+              };
+
+              // Roll scenario dice on beat 1 if not provided; pass through on later beats
+              const scenarioDice = providedDice ?? (beatNumber === 1
+                ? rollScenario(assignmentType as AssignmentType, narrative.recentRolls ?? [])
+                : null);
+              if (beatNumber === 1 && scenarioDice) {
+                logStats(logCtx, 'rolled dice', {
+                  species: scenarioDice.species ?? 'none',
+                  conflict: scenarioDice.conflictType,
+                  setting: scenarioDice.setting,
+                  tone: scenarioDice.tone,
+                });
+              }
+
+              const system = buildAssignmentSystem(
+                crew as any,
+                narrative as any,
+                assignmentType as AssignmentType,
+                scenarioDice,
+              );
+              const user = buildBeatUserTurn(beatNumber, scenarioDice);
+
+              const gen = await generate({
+                system,
+                messages: (providedHistory ?? []) as ConversationTurn[],
+                user,
+              });
+              const scene = parseSceneResponse(gen.text);
+              if (!scene) {
+                logRequestError(logCtx, new Error('Failed to parse beat response'), {
+                  raw: gen.text.slice(0, 120),
+                });
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: 'Failed to parse beat response', raw: gen.text.slice(0, 200) }));
+                return;
+              }
+
+              logRequestEnd(logCtx, 200, {
+                via: gen.via, beat: beatNumber, choices: scene.choices.length,
+              });
+
+              res.end(JSON.stringify({
+                beatNumber,
+                narrative: scene.narrative,
+                choices: scene.choices,
+                scenarioDice,
+                history: gen.history,
+                via: gen.via,
+                elapsedMs: gen.elapsedMs,
+                generatedAt: Date.now(),
+              }));
+            } catch (e: any) {
+              logRequestError(logCtx, e);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+            }
           } catch (e: any) {
-            console.error('[generate-beat] Error:', e);
+            console.error('[generate-beat] Error (pre-log):', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
@@ -350,43 +386,57 @@ export function enterpriseApiPlugin(): Plugin {
               scenarioDice, history: providedHistory,
               choiceId, choiceText, band, margin, roll, factors,
             } = JSON.parse(body);
-
-            const crewRaw = readFile(CREW_FILE);
-            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
-            const crew = roster.crew.find((c: any) => c.id === crewId);
-            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
-
-            const narrativeRaw = readFile(NARRATIVE_FILE);
-            const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
-              version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
-              stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
-            };
-
-            const system = buildAssignmentSystem(
-              crew as any,
-              narrative as any,
-              assignmentType as AssignmentType,
-              scenarioDice ?? null,
-            );
-            const user = buildOutcomeUserTurn({ choiceId, choiceText, band, margin, roll, factors });
-
-            const gen = await generate({
-              system,
-              messages: (providedHistory ?? []) as ConversationTurn[],
-              user,
+            const logCtx = logRequestStart('POST', '/api/generate-outcome', {
+              crew: crewId, type: assignmentType, choice: choiceId, band,
+              margin: margin >= 0 ? `+${margin}` : String(margin),
+              roll, turns: (providedHistory ?? []).length,
             });
-            const parsed = parseOutcomeResponse(gen.text);
+            try {
+              const crewRaw = readFile(CREW_FILE);
+              const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+              const crew = roster.crew.find((c: any) => c.id === crewId);
+              if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            res.end(JSON.stringify({
-              text: parsed.text,
-              consequences: parsed.consequences,
-              history: gen.history,
-              via: gen.via,
-              elapsedMs: gen.elapsedMs,
-              generatedAt: Date.now(),
-            }));
+              const narrativeRaw = readFile(NARRATIVE_FILE);
+              const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
+                version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
+                stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
+              };
+
+              const system = buildAssignmentSystem(
+                crew as any,
+                narrative as any,
+                assignmentType as AssignmentType,
+                scenarioDice ?? null,
+              );
+              const user = buildOutcomeUserTurn({ choiceId, choiceText, band, margin, roll, factors });
+
+              const gen = await generate({
+                system,
+                messages: (providedHistory ?? []) as ConversationTurn[],
+                user,
+              });
+              const parsed = parseOutcomeResponse(gen.text);
+
+              logRequestEnd(logCtx, 200, {
+                via: gen.via, consequences: parsed.consequences.length,
+              });
+
+              res.end(JSON.stringify({
+                text: parsed.text,
+                consequences: parsed.consequences,
+                history: gen.history,
+                via: gen.via,
+                elapsedMs: gen.elapsedMs,
+                generatedAt: Date.now(),
+              }));
+            } catch (e: any) {
+              logRequestError(logCtx, e);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+            }
           } catch (e: any) {
-            console.error('[generate-outcome] Error:', e);
+            console.error('[generate-outcome] Error (pre-log):', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
@@ -419,56 +469,70 @@ export function enterpriseApiPlugin(): Plugin {
               assignmentType, crewId, allBeats, cumulativeConsequences,
               scenarioDice, history: providedHistory,
             } = JSON.parse(body);
-            const crewRaw = readFile(CREW_FILE);
-            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
-            const crew = roster.crew.find((c: any) => c.id === crewId);
-            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+            const logCtx = logRequestStart('POST', '/api/generate-resolution', {
+              crew: crewId, type: assignmentType,
+              beats: (allBeats ?? []).length,
+              consequences: (cumulativeConsequences ?? []).length,
+              turns: (providedHistory ?? []).length,
+            });
+            try {
+              const crewRaw = readFile(CREW_FILE);
+              const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+              const crew = roster.crew.find((c: any) => c.id === crewId);
+              if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            // If we have a running conversation history, use the cached assignment system
-            // and send a "write the resolution" user turn. Otherwise fall back to the
-            // single-shot resolution prompt for legacy callers that don't track history.
-            let system: string;
-            let user: string;
-            let messages: ConversationTurn[] = [];
-            if (providedHistory && providedHistory.length > 0) {
-              const narrativeRaw = readFile(NARRATIVE_FILE);
-              const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
-                version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
-                stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
-              };
-              system = buildAssignmentSystem(
-                crew as any,
-                narrative as any,
-                assignmentType as AssignmentType,
-                scenarioDice ?? null,
-              );
-              const consSummary = (cumulativeConsequences && cumulativeConsequences.length > 0)
-                ? cumulativeConsequences.join(', ')
-                : 'minimal';
-              user = `The scenario is complete. Write the closing resolution scene now — 150-200 words of prose that shows the quiet moment after everything settles. Reference the cumulative consequences (${consSummary}): weave them in organically (commendation → senior officer acknowledges it; reprimand → awkward debrief; reputation shifts → a moment reinforcing the trait; relationship shifts → a brief interaction). Begin directly with the prose. Do not acknowledge this prompt. Do not emit CONSEQUENCES or any other structured output — this is pure narrative.`;
-              messages = providedHistory as ConversationTurn[];
-            } else {
-              const built = buildResolutionMessages(
-                crew as any,
-                assignmentType as AssignmentType,
-                allBeats || [],
-                cumulativeConsequences || [],
-              );
-              system = built.system;
-              user = built.user;
+              // If we have a running conversation history, use the cached assignment system
+              // and send a "write the resolution" user turn. Otherwise fall back to the
+              // single-shot resolution prompt for legacy callers that don't track history.
+              let system: string;
+              let user: string;
+              let messages: ConversationTurn[] = [];
+              if (providedHistory && providedHistory.length > 0) {
+                const narrativeRaw = readFile(NARRATIVE_FILE);
+                const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : {
+                  version: 1, activeScene: null, completedAssignments: [], recentChoiceTags: [],
+                  stardateLog: [], currentSeason: null, completedSeasons: [], personalArc: '', personalArcProgress: [], lastSaved: 0,
+                };
+                system = buildAssignmentSystem(
+                  crew as any,
+                  narrative as any,
+                  assignmentType as AssignmentType,
+                  scenarioDice ?? null,
+                );
+                const consSummary = (cumulativeConsequences && cumulativeConsequences.length > 0)
+                  ? cumulativeConsequences.join(', ')
+                  : 'minimal';
+                user = `The scenario is complete. Write the closing resolution scene now — 150-200 words of prose that shows the quiet moment after everything settles. Reference the cumulative consequences (${consSummary}): weave them in organically (commendation → senior officer acknowledges it; reprimand → awkward debrief; reputation shifts → a moment reinforcing the trait; relationship shifts → a brief interaction). Begin directly with the prose. Do not acknowledge this prompt. Do not emit CONSEQUENCES or any other structured output — this is pure narrative.`;
+                messages = providedHistory as ConversationTurn[];
+              } else {
+                const built = buildResolutionMessages(
+                  crew as any,
+                  assignmentType as AssignmentType,
+                  allBeats || [],
+                  cumulativeConsequences || [],
+                );
+                system = built.system;
+                user = built.user;
+              }
+
+              const gen = await generate({ system, messages, user });
+
+              logRequestEnd(logCtx, 200, { via: gen.via });
+
+              res.end(JSON.stringify({
+                narrative: gen.text.trim(),
+                history: gen.history,
+                via: gen.via,
+                elapsedMs: gen.elapsedMs,
+                generatedAt: Date.now(),
+              }));
+            } catch (e: any) {
+              logRequestError(logCtx, e);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
             }
-
-            const gen = await generate({ system, messages, user });
-
-            res.end(JSON.stringify({
-              narrative: gen.text.trim(),
-              history: gen.history,
-              via: gen.via,
-              elapsedMs: gen.elapsedMs,
-              generatedAt: Date.now(),
-            }));
           } catch (e: any) {
-            console.error('[generate-resolution] Error:', e);
+            console.error('[generate-resolution] Error (pre-log):', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
@@ -501,44 +565,61 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
             const { crewId } = JSON.parse(body);
-            const crewRaw = readFile(CREW_FILE);
-            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
-            const crew = roster.crew.find((c: any) => c.id === crewId);
-            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+            const logCtx = logRequestStart('POST', '/api/battle/start', { crew: crewId });
+            try {
+              const crewRaw = readFile(CREW_FILE);
+              const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+              const crew = roster.crew.find((c: any) => c.id === crewId);
+              if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            // Roll scenario dice to flavor enemy/setting choice
-            const narrativeRaw = readFile(NARRATIVE_FILE);
-            const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : { recentRolls: [] };
-            const dice = rollScenario(AssignmentType.SPACE_BATTLE, narrative.recentRolls ?? []);
+              // Roll scenario dice to flavor enemy/setting choice
+              const narrativeRaw = readFile(NARRATIVE_FILE);
+              const narrative = narrativeRaw ? JSON.parse(narrativeRaw) : { recentRolls: [] };
+              const dice = rollScenario(AssignmentType.SPACE_BATTLE, narrative.recentRolls ?? []);
+              logStats(logCtx, 'rolled dice', {
+                species: dice.species ?? 'none',
+                setting: dice.setting,
+                tone: dice.tone,
+              });
 
-            const { system, user } = buildBattleIntroMessages(crew, dice);
-            const response = await generateText(system, user);
-            const parsed = parseBattleIntro(response);
-            if (!parsed) {
-              console.error('[battle/start] Parse failed. Raw response:', response.slice(0, 500));
+              const { system, user } = buildBattleIntroMessages(crew, dice);
+              const response = await generateText(system, user);
+              const parsed = parseBattleIntro(response);
+              if (!parsed) {
+                logRequestError(logCtx, new Error('Failed to parse battle intro'), { raw: response.slice(0, 120) });
+                res.statusCode = 500;
+                res.end(JSON.stringify({ error: 'Failed to parse battle intro', raw: response.slice(0, 200) }));
+                return;
+              }
+
+              const state = initBattleState({
+                crewId,
+                department: crew.department,
+                enemy: parsed.enemy,
+                setting: parsed.setting,
+                directives: parsed.directives,
+              });
+
+              const hand = drawHand(crew, state.phase);
+              logRequestEnd(logCtx, 200, {
+                enemy: parsed.enemy.classification,
+                phase: state.phase,
+                cards: hand.length,
+              });
+
+              res.end(JSON.stringify({
+                state,
+                hand,
+                scenarioDice: dice,
+                generatedAt: Date.now(),
+              }));
+            } catch (e: any) {
+              logRequestError(logCtx, e);
               res.statusCode = 500;
-              res.end(JSON.stringify({ error: 'Failed to parse battle intro', raw: response.slice(0, 200) }));
-              return;
+              res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
             }
-
-            const state = initBattleState({
-              crewId,
-              department: crew.department,
-              enemy: parsed.enemy,
-              setting: parsed.setting,
-              directives: parsed.directives,
-            });
-
-            const hand = drawHand(crew, state.phase);
-
-            res.end(JSON.stringify({
-              state,
-              hand,
-              scenarioDice: dice,
-              generatedAt: Date.now(),
-            }));
           } catch (e: any) {
-            console.error('[battle/start] Error:', e);
+            console.error('[battle/start] Error (pre-log):', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
@@ -568,14 +649,22 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
             const { crewId, phase } = JSON.parse(body);
-            const crewRaw = readFile(CREW_FILE);
-            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
-            const crew = roster.crew.find((c: any) => c.id === crewId);
-            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
-            const hand = drawHand(crew, phase);
-            res.end(JSON.stringify({ hand }));
+            const logCtx = logRequestStart('POST', '/api/battle/draw', { crew: crewId, phase });
+            try {
+              const crewRaw = readFile(CREW_FILE);
+              const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+              const crew = roster.crew.find((c: any) => c.id === crewId);
+              if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+              const hand = drawHand(crew, phase);
+              logRequestEnd(logCtx, 200, { cards: hand.length });
+              res.end(JSON.stringify({ hand }));
+            } catch (e: any) {
+              logRequestError(logCtx, e);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+            }
           } catch (e: any) {
-            console.error('[battle/draw] Error:', e);
+            console.error('[battle/draw] Error (pre-log):', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
@@ -604,20 +693,30 @@ export function enterpriseApiPlugin(): Plugin {
           res.setHeader('Access-Control-Allow-Origin', '*');
           try {
             const { crewId, state, outcome } = JSON.parse(body);
-            const crewRaw = readFile(CREW_FILE);
-            const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
-            const crew = roster.crew.find((c: any) => c.id === crewId);
-            if (!crew) { res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
+            const logCtx = logRequestStart('POST', '/api/battle/aftermath', {
+              crew: crewId, status: outcome?.status, hull: state?.hull, enemy: state?.enemy?.hull,
+            });
+            try {
+              const crewRaw = readFile(CREW_FILE);
+              const roster = crewRaw ? JSON.parse(crewRaw) : { crew: [] };
+              const crew = roster.crew.find((c: any) => c.id === crewId);
+              if (!crew) { logRequestEnd(logCtx, 404, { error: 'crew not found' }); res.statusCode = 404; res.end('{"error":"Crew not found"}'); return; }
 
-            const { system, user } = buildBattleAftermathMessages(crew, state, outcome);
-            const response = await generateText(system, user);
+              const { system, user } = buildBattleAftermathMessages(crew, state, outcome);
+              const response = await generateText(system, user);
+              logRequestEnd(logCtx, 200, { status: outcome?.status });
 
-            res.end(JSON.stringify({
-              narrative: response.trim(),
-              generatedAt: Date.now(),
-            }));
+              res.end(JSON.stringify({
+                narrative: response.trim(),
+                generatedAt: Date.now(),
+              }));
+            } catch (e: any) {
+              logRequestError(logCtx, e);
+              res.statusCode = 500;
+              res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
+            }
           } catch (e: any) {
-            console.error('[battle/aftermath] Error:', e);
+            console.error('[battle/aftermath] Error (pre-log):', e);
             res.statusCode = 500;
             res.end(JSON.stringify({ error: e.message || 'Unknown error' }));
           }
