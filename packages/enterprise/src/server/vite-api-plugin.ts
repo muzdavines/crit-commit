@@ -161,16 +161,51 @@ function parseChoiceBlock(block: string, letter: string): ParsedChoice | null {
   return parsed;
 }
 
-function parseSceneResponse(response: string): { narrative: string; choices: ParsedChoice[] } | null {
-  const narrativeMatch = response.match(/NARRATIVE:\s*\n([\s\S]*?)(?=\nCHOICE A:)/i);
+/**
+ * Strip markdown decoration from the section-label lines so the parser is
+ * robust against the AI prepending '#', '##', '**', '### ', etc. Operates on
+ * the labels we care about only; body text is untouched. Crucially, uses
+ * [ \t]* for intra-line whitespace so we don't eat the newline after the
+ * colon (which would collapse NARRATIVE: and its body onto one line).
+ */
+function normalizeLabels(response: string): string {
+  // Labels that may be wrapped in markdown. Order matters — longer patterns first.
+  const labels = [
+    'NARRATIVE',
+    'CHOICE A', 'CHOICE B', 'CHOICE C',
+    'TAGS', 'DC', 'SKILL', 'LEANS', 'INVOLVES_NPC',
+    'SUCCESS_CONSEQUENCES', 'PARTIAL_CONSEQUENCES', 'SILVER_LINING_CONSEQUENCES', 'FAILURE_CONSEQUENCES',
+    'SUCCESS', 'PARTIAL', 'SILVER_LINING', 'FAILURE',
+    'CONSEQUENCES',
+  ];
+  let s = response;
+  for (const label of labels) {
+    // Match: start-of-line, optional markdown prefix, LABEL, optional markdown suffix, colon,
+    // optional inline whitespace/markdown AFTER the colon — but never consume the line-terminating newline.
+    const re = new RegExp(`^[ \\t]*(?:#{1,6}[ \\t]+|[*_]{1,3})*[ \\t]*${label}[ \\t]*(?:[*_]{1,3}[ \\t]*)?:[ \\t]*(?:[*_]{1,3}[ \\t]*)?`, 'gim');
+    s = s.replace(re, `${label}: `);
+  }
+  return s;
+}
+
+export function parseSceneResponse(response: string): { narrative: string; choices: ParsedChoice[] } | null {
+  const normalized = normalizeLabels(response);
+
+  // NARRATIVE: anything until the first CHOICE A: label (which starts a line)
+  const narrativeMatch = normalized.match(/NARRATIVE:\s*\n([\s\S]*?)(?=(?:^|\n)CHOICE A:)/i);
   if (!narrativeMatch) return null;
   const narrative = narrativeMatch[1].trim();
 
-  // Split into per-choice blocks from CHOICE A/B/C headers
+  // Split into per-choice blocks from CHOICE A/B/C headers. No /m flag so that
+  // `$` means end-of-input, not end-of-line — the lazy capture must span
+  // multiple lines between CHOICE headers.
   const choices: ParsedChoice[] = [];
   for (const letter of ['A', 'B', 'C']) {
-    const blockPattern = new RegExp(`CHOICE ${letter}:\\s*([\\s\\S]*?)(?=\\nCHOICE [A-C]:|$)`, 'i');
-    const match = response.match(blockPattern);
+    const blockPattern = new RegExp(
+      `(?:^|\\n)CHOICE ${letter}:\\s*([\\s\\S]*?)(?=(?:^|\\n)CHOICE [A-C]:|$)`,
+      'i',
+    );
+    const match = normalized.match(blockPattern);
     if (!match) continue;
     const parsed = parseChoiceBlock(match[1], letter);
     if (parsed) choices.push(parsed);
@@ -324,11 +359,16 @@ export function enterpriseApiPlugin(): Plugin {
               });
               const scene = parseSceneResponse(gen.text);
               if (!scene) {
+                // Log the full raw on failure — cut into lines so the terminal doesn't mangle it
+                console.error(`[generate-beat] Parse failed. Full raw response (${gen.text.length} chars):`);
+                console.error(gen.text);
+                console.error('[generate-beat] (end of raw)');
                 logRequestError(logCtx, new Error('Failed to parse beat response'), {
-                  raw: gen.text.slice(0, 120),
+                  rawLen: gen.text.length,
+                  rawPreview: gen.text.slice(0, 200),
                 });
                 res.statusCode = 500;
-                res.end(JSON.stringify({ error: 'Failed to parse beat response', raw: gen.text.slice(0, 200) }));
+                res.end(JSON.stringify({ error: 'Failed to parse beat response', raw: gen.text.slice(0, 600) }));
                 return;
               }
 
