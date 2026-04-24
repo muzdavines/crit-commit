@@ -339,6 +339,373 @@
       "text": "Protocol: Restore 4 Hull to the Enterprise.",
       "flavor": "\"I can give her more power, Captain, but I can't promise she'll like it.\"",
       "requiresRelationship": { "npcId": "laforge", "respect": 5 }
+    },
+    "sci-sensor-sweep": {
+      "id": "sci-sensor-sweep",
+      "name": "Sensor Sweep",
+      "type": "spell",
+      "cost": 1,
+      "department": "Science",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Draw 2 cards.",
+      "spell": { "kind": "draw", "count": 2 }
+    },
+    "sci-science-officer": {
+      "id": "sci-science-officer",
+      "name": "Science Officer",
+      "type": "minion",
+      "cost": 2,
+      "department": "Science",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 1,
+      "health": 3,
+      "protocol": { "kind": "draw", "count": 1 },
+      "text": "Protocol: Draw a card."
+    },
+    "sci-analyze-weakness": {
+      "id": "sci-analyze-weakness",
+      "name": "Analyze Weakness",
+      "type": "spell",
+      "cost": 2,
+      "department": "Science",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": true,
+      "text": "Deal 2 damage to a minion and draw a card.",
+      "spell": { "kind": "compound", "effects": [
+        { "kind": "damage", "target": "chosen_minion", "amount": 2 },
+        { "kind": "draw", "count": 1 }
+      ]}
+    },
+    "sci-research-team": {
+      "id": "sci-research-team",
+      "name": "Research Team",
+      "type": "minion",
+      "cost": 3,
+      "department": "Science",
+      "tier": 2,
+      "rarity": "rare",
+      "attack": 2,
+      "health": 4,
+      "protocol": { "kind": "draw", "count": 1 },
+      "text": "Protocol: Draw a card."
+    },
+    "sci-anomaly-probe": {
+      "id": "sci-anomaly-probe",
+      "name": "Anomaly Probe",
+      "type": "spell",
+      "cost": 4,
+      "department": "Science",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Skill Check (Analysis, medium). CRIT: draw 3 cards. SUCCESS: draw 2. PARTIAL: draw 1 + 2 damage to enemy hero. SILVER: draw 1. FAIL: nothing. CRIT FAIL: discard 1.",
+      "skillCheck": {
+        "skill": "Analysis",
+        "dc": "medium",
+        "leans": "creative",
+        "outcomes": {
+          "CRIT_SUCCESS": { "kind": "draw", "count": 3 },
+          "SUCCESS": { "kind": "draw", "count": 2 },
+          "PARTIAL": { "kind": "compound", "effects": [
+            { "kind": "draw", "count": 1 },
+            { "kind": "damage", "target": "enemy_hero", "amount": 2 }
+          ]},
+          "SILVER_LINING": { "kind": "draw", "count": 1 },
+          "FAILURE": { "kind": "damage", "target": "enemy_hero", "amount": 0 },
+          "CRIT_FAILURE": { "kind": "damage", "target": "friendly_hero", "amount": 1 }
+        }
+      }
+    },
+    "sci-data": {
+      "id": "sci-data",
+      "name": "Lt. Cdr. Data",
+      "type": "minion",
+      "cost": 5,
+      "department": "Science",
+      "tier": 2,
+      "rarity": "legendary",
+      "attack": 5,
+      "health": 5,
+      "protocol": { "kind": "draw", "count": 2 },
+      "text": "Protocol: Draw 2 cards.",
+      "flavor": "\"I am functioning within normal parameters.\"",
+      "requiresRelationship": { "npcId": "data", "respect": 5 }
+    },
+    "sci-particle-beam": {
+      "id": "sci-particle-beam",
+      "name": "Modulated Particle Beam",
+      "type": "spell",
+      "cost": 3,
+      "department": "Science",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": true,
+      "text": "Deal 4 damage to a minion.",
+      "spell": { "kind": "damage", "target": "chosen_minion", "amount": 4 }
+    },
+    "med-triage-nurse": {
+      "id": "med-triage-nurse",
+      "name": "Triage Nurse",
+      "type": "minion",
+      "cost": 2,
+      "department": "Medical",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 1,
+      "health": 3,
+      "protocol": { "kind": "heal", "target": "friendly_hero", "amount": 3 },
+      "text": "Protocol: Restore 3 Hull to the Enterprise."
+    },
+    "med-regenerator": {
+      "id": "med-regenerator",
+      "name": "Dermal Regenerator",
+      "type": "spell",
+      "cost": 1,
+      "department": "Medical",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": true,
+      "text": "Restore 4 Health to a minion or hero.",
+      "spell": { "kind": "heal", "target": "chosen_minion", "amount": 4 }
+    },
+    "med-emergency-medical": {
+      "id": "med-emergency-medical",
+      "name": "Emergency Medical Team",
+      "type": "minion",
+      "cost": 3,
+      "department": "Medical",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 2,
+      "health": 3,
+      "protocol": { "kind": "heal", "target": "all_friendly_minions", "amount": 2 },
+      "text": "Protocol: Restore 2 Health to all friendly minions."
+    },
+    "med-field-surgery": {
+      "id": "med-field-surgery",
+      "name": "Field Surgery",
+      "type": "spell",
+      "cost": 3,
+      "department": "Medical",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Skill Check (Trauma, hard). CRIT: fully heal a minion + draw. SUCCESS: restore 8 hull to your hero. PARTIAL: 4. SILVER: 2 + draw. FAIL: 1. CRIT FAIL: nothing.",
+      "skillCheck": {
+        "skill": "Trauma",
+        "dc": "hard",
+        "leans": "bold",
+        "outcomes": {
+          "CRIT_SUCCESS": { "kind": "compound", "effects": [
+            { "kind": "heal", "target": "friendly_hero", "amount": 12 },
+            { "kind": "draw", "count": 1 }
+          ]},
+          "SUCCESS": { "kind": "heal", "target": "friendly_hero", "amount": 8 },
+          "PARTIAL": { "kind": "heal", "target": "friendly_hero", "amount": 4 },
+          "SILVER_LINING": { "kind": "compound", "effects": [
+            { "kind": "heal", "target": "friendly_hero", "amount": 2 },
+            { "kind": "draw", "count": 1 }
+          ]},
+          "FAILURE": { "kind": "heal", "target": "friendly_hero", "amount": 1 },
+          "CRIT_FAILURE": { "kind": "heal", "target": "friendly_hero", "amount": 0 }
+        }
+      }
+    },
+    "med-crusher": {
+      "id": "med-crusher",
+      "name": "Dr. Beverly Crusher",
+      "type": "minion",
+      "cost": 5,
+      "department": "Medical",
+      "tier": 2,
+      "rarity": "legendary",
+      "attack": 4,
+      "health": 5,
+      "protocol": { "kind": "compound", "effects": [
+        { "kind": "heal", "target": "all_friendly_minions", "amount": 3 },
+        { "kind": "heal", "target": "friendly_hero", "amount": 3 }
+      ]},
+      "text": "Protocol: Restore 3 Health to all friendly minions AND 3 Hull to the Enterprise.",
+      "flavor": "\"You're going to be fine.\"",
+      "requiresRelationship": { "npcId": "crusher", "respect": 5 }
+    },
+    "ops-power-allocation": {
+      "id": "ops-power-allocation",
+      "name": "Power Allocation",
+      "type": "spell",
+      "cost": 1,
+      "department": "Operations",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Gain +2 Mana this turn.",
+      "spell": { "kind": "gain_mana", "amount": 2, "thisTurnOnly": true }
+    },
+    "ops-ops-officer": {
+      "id": "ops-ops-officer",
+      "name": "Operations Officer",
+      "type": "minion",
+      "cost": 2,
+      "department": "Operations",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 2,
+      "health": 2,
+      "protocol": { "kind": "gain_mana", "amount": 1, "thisTurnOnly": true },
+      "text": "Protocol: Gain +1 Mana this turn."
+    },
+    "ops-transporter-room": {
+      "id": "ops-transporter-room",
+      "name": "Emergency Transport",
+      "type": "spell",
+      "cost": 2,
+      "department": "Operations",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": true,
+      "text": "Destroy a friendly minion and draw 2 cards.",
+      "spell": { "kind": "compound", "effects": [
+        { "kind": "destroy", "target": "chosen_minion" },
+        { "kind": "draw", "count": 2 }
+      ]}
+    },
+    "ops-chief-obrien": {
+      "id": "ops-chief-obrien",
+      "name": "Chief O'Brien",
+      "type": "minion",
+      "cost": 4,
+      "department": "Operations",
+      "tier": 2,
+      "rarity": "legendary",
+      "attack": 3,
+      "health": 5,
+      "protocol": { "kind": "gain_mana", "amount": 2, "thisTurnOnly": false },
+      "text": "Protocol: Gain +2 permanent max Mana.",
+      "flavor": "\"I'm a miracle worker — the only kind Starfleet has.\"",
+      "requiresRelationship": { "npcId": "obrien", "respect": 5 }
+    },
+    "ops-reroute-systems": {
+      "id": "ops-reroute-systems",
+      "name": "Reroute Systems",
+      "type": "spell",
+      "cost": 3,
+      "department": "Operations",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Draw 3 cards.",
+      "spell": { "kind": "draw", "count": 3 }
+    },
+    "fly-helm-officer": {
+      "id": "fly-helm-officer",
+      "name": "Helm Officer",
+      "type": "minion",
+      "cost": 2,
+      "department": "Flight Control",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 3,
+      "health": 2,
+      "keywords": ["rapid_deploy"],
+      "text": "Rapid Deploy. Fast reflexes."
+    },
+    "fly-evasive-maneuvers": {
+      "id": "fly-evasive-maneuvers",
+      "name": "Evasive Maneuvers",
+      "type": "spell",
+      "cost": 1,
+      "department": "Flight Control",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Gain 3 Armor.",
+      "spell": { "kind": "armor", "amount": 3 }
+    },
+    "fly-fighter-squadron": {
+      "id": "fly-fighter-squadron",
+      "name": "Fighter Squadron",
+      "type": "minion",
+      "cost": 3,
+      "department": "Flight Control",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 3,
+      "health": 3,
+      "keywords": ["rapid_deploy"],
+      "text": "Rapid Deploy."
+    },
+    "fly-attack-run": {
+      "id": "fly-attack-run",
+      "name": "Attack Run",
+      "type": "spell",
+      "cost": 2,
+      "department": "Flight Control",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Give your minions +1/+0 and Rapid Deploy this turn.",
+      "spell": { "kind": "compound", "effects": [
+        { "kind": "buff", "target": "all_friendly_minions", "attack": 1 },
+        { "kind": "give_keyword", "target": "all_friendly_minions", "keyword": "rapid_deploy" }
+      ]}
+    },
+    "fly-ro-laren": {
+      "id": "fly-ro-laren",
+      "name": "Ensign Ro",
+      "type": "minion",
+      "cost": 4,
+      "department": "Flight Control",
+      "tier": 2,
+      "rarity": "legendary",
+      "attack": 5,
+      "health": 3,
+      "keywords": ["rapid_deploy"],
+      "text": "Rapid Deploy. An unorthodox and skilled pilot.",
+      "flavor": "\"I don't like cages, Captain.\"",
+      "requiresRelationship": { "npcId": "ro", "respect": 5 }
+    },
+    "fly-gravity-slingshot": {
+      "id": "fly-gravity-slingshot",
+      "name": "Gravity Slingshot",
+      "type": "spell",
+      "cost": 4,
+      "department": "Flight Control",
+      "tier": 2,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Skill Check (Navigation, very_hard). CRIT: 10 damage to enemy hero. SUCCESS: 6. PARTIAL: 3. SILVER: 2 + 4 armor. FAIL: 0. CRIT FAIL: 3 self-damage.",
+      "skillCheck": {
+        "skill": "Navigation",
+        "dc": "very_hard",
+        "leans": "bold",
+        "outcomes": {
+          "CRIT_SUCCESS": { "kind": "damage", "target": "enemy_hero", "amount": 10 },
+          "SUCCESS": { "kind": "damage", "target": "enemy_hero", "amount": 6 },
+          "PARTIAL": { "kind": "damage", "target": "enemy_hero", "amount": 3 },
+          "SILVER_LINING": { "kind": "compound", "effects": [
+            { "kind": "damage", "target": "enemy_hero", "amount": 2 },
+            { "kind": "armor", "amount": 4 }
+          ]},
+          "FAILURE": { "kind": "damage", "target": "enemy_hero", "amount": 0 },
+          "CRIT_FAILURE": { "kind": "damage", "target": "friendly_hero", "amount": 3 }
+        }
+      }
+    },
+    "neutral-shield-recharge": {
+      "id": "neutral-shield-recharge",
+      "name": "Shield Recharge",
+      "type": "spell",
+      "cost": 2,
+      "department": "neutral",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Restore 4 Hull to your hero.",
+      "spell": { "kind": "heal", "target": "friendly_hero", "amount": 4 }
     }
   },
   "decks": {
@@ -358,6 +725,69 @@
       "sec-chief-of-security",
       "sec-quantum-torpedo",
       "neutral-red-alert"
+    ],
+    "Science": [
+      "sci-sensor-sweep", "sci-sensor-sweep",
+      "sci-science-officer", "sci-science-officer",
+      "sci-analyze-weakness", "sci-analyze-weakness",
+      "neutral-ensign-runabout",
+      "sec-hand-phaser", "sec-hand-phaser",
+      "sci-research-team", "sci-research-team",
+      "sci-particle-beam", "sci-particle-beam",
+      "sci-anomaly-probe",
+      "neutral-ten-forward-crowd",
+      "sci-data",
+      "sec-precision-targeting",
+      "sec-focused-phaser",
+      "sec-quantum-torpedo"
+    ],
+    "Medical": [
+      "med-regenerator", "med-regenerator",
+      "med-triage-nurse", "med-triage-nurse",
+      "eng-patch-hull",
+      "neutral-ensign-runabout", "neutral-ensign-runabout",
+      "neutral-ten-forward-crowd",
+      "med-emergency-medical", "med-emergency-medical",
+      "neutral-shield-recharge", "neutral-shield-recharge",
+      "med-field-surgery",
+      "sec-security-detail",
+      "eng-structural-field",
+      "sci-research-team",
+      "med-crusher",
+      "sec-assault-squad",
+      "neutral-red-alert"
+    ],
+    "Operations": [
+      "ops-power-allocation", "ops-power-allocation",
+      "ops-ops-officer", "ops-ops-officer",
+      "sec-hand-phaser",
+      "neutral-ensign-runabout", "neutral-ensign-runabout",
+      "neutral-ten-forward-crowd", "neutral-ten-forward-crowd",
+      "ops-transporter-room",
+      "sec-security-detail", "sec-security-detail",
+      "ops-reroute-systems",
+      "sci-sensor-sweep",
+      "sec-assault-squad",
+      "ops-chief-obrien",
+      "neutral-red-alert",
+      "sec-chief-of-security",
+      "sec-quantum-torpedo"
+    ],
+    "Flight Control": [
+      "fly-evasive-maneuvers", "fly-evasive-maneuvers",
+      "fly-helm-officer", "fly-helm-officer",
+      "sec-hand-phaser", "sec-hand-phaser",
+      "fly-attack-run", "fly-attack-run",
+      "neutral-ensign-runabout",
+      "fly-fighter-squadron", "fly-fighter-squadron",
+      "sec-stun-blast",
+      "sec-breaching-team",
+      "fly-gravity-slingshot",
+      "sec-assault-squad",
+      "neutral-red-alert",
+      "fly-ro-laren",
+      "sec-chief-of-security",
+      "sec-quantum-torpedo"
     ],
     "Engineering": [
       "eng-patch-hull", "eng-patch-hull",
