@@ -374,6 +374,14 @@ export interface CCGCard {
     trust?: number;
     friendship?: number;
   };
+
+  // Shop / deckbuilder flags
+  /** When true, this card appears in the Requisitions shop. Must be paired with `purchasePrice`. */
+  purchasable?: boolean;
+  /** Price in duty credits. Required when `purchasable === true`. */
+  purchasePrice?: number;
+  /** When true, the auto-deckbuilder never drafts this card. Used for summon-only tokens. */
+  deckExclude?: boolean;
 }
 
 /** A minion instance on the board. */
