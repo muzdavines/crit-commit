@@ -1,6 +1,7 @@
 import type { Plugin } from 'vite';
 import * as fs from 'fs';
 import * as path from 'path';
+import { fileURLToPath } from 'url';
 import { resolvePath, SAVE_DIR, CREW_FILE } from '../constants.js';
 import {
   buildAssignmentPrompt,
@@ -226,6 +227,26 @@ export function enterpriseApiPlugin(): Plugin {
       server.middlewares.use('/api/crew', handleEndpoint(CREW_FILE, '{"version":1,"crew":[],"lastSaved":""}'));
       server.middlewares.use('/api/narrative', handleEndpoint(NARRATIVE_FILE, '{"version":1,"activeScene":null,"completedAssignments":[],"recentChoiceTags":[],"stardateLog":[],"currentSeason":null,"completedSeasons":[],"personalArc":"","personalArcProgress":[],"lastSaved":0}'));
       server.middlewares.use('/api/scenes', handleEndpoint(SCENE_QUEUE_FILE, '{"scenes":[]}'));
+
+      server.middlewares.use('/api/cards-meta', (req: any, res: any) => {
+        res.setHeader('Content-Type', 'application/json');
+        res.setHeader('Access-Control-Allow-Origin', '*');
+        if (req.method !== 'GET') {
+          res.statusCode = 405;
+          res.end('{"error":"GET only"}');
+          return;
+        }
+        try {
+          const dataPath = fileURLToPath(new URL('../data/battle-decks.json', import.meta.url));
+          const raw = fs.readFileSync(dataPath, 'utf-8');
+          const data = JSON.parse(raw) as { cards: Record<string, unknown> };
+          const cards = Object.values(data.cards);
+          res.end(JSON.stringify({ cards }));
+        } catch (e: any) {
+          res.statusCode = 500;
+          res.end(JSON.stringify({ error: e.message ?? 'Failed to load cards' }));
+        }
+      });
 
       // On-demand scene generation via Claude CLI
       server.middlewares.use('/api/generate-scene', (req: any, res: any) => {

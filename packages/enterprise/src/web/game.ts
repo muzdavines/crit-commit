@@ -472,6 +472,11 @@ let pickingHeroPower = false;                  // player is picking a target for
 let battleFinalOutcome: BattleOutcome | null = null;
 let battleAftermathText = '';
 
+// ── Shop state (client-side) ─────────────────────────
+let shopCardCache: CCGCard[] | null = null;
+let pendingPurchaseCardId: string | null = null;
+let recentAcquisitions: string[] = [];
+
 // ── Helpers ─────────────────────────────────────────
 
 function toStardate(): string {
@@ -1539,14 +1544,164 @@ function renderServiceRecord(el: HTMLElement): void {
 
 // ── Requisitions ────────────────────────────────────
 
+const RARITY_DC: Record<string, number> = {
+  common: 40, rare: 100, epic: 250, legendary: 600,
+};
+
+const RARITY_COLOR: Record<string, string> = {
+  common: '#bbb',
+  rare: '#7bc6ff',
+  epic: '#d0a9ff',
+  legendary: '#ffd94a',
+};
+
+const RARITY_ORDER_SHOP = ['common', 'rare', 'epic', 'legendary'] as const;
+
+function copyCapForRarity(r: string): number {
+  return r === 'legendary' ? 1 : 2;
+}
+
+function ownedCount(crewMember: CrewMember, cardId: string): number {
+  return (crewMember.ownedCards ?? {})[cardId] ?? 0;
+}
+
 function renderRequisitions(el: HTMLElement): void {
   if (!crew) return;
+
+  if (!shopCardCache) {
+    el.innerHTML = `<div class="panel"><div class="panel-head">Requisitions</div><div class="panel-body"><div class="empty">LOADING CATALOG…</div></div></div>`;
+    loadShopCards().then(() => {
+      if (screen.id === 'requisitions') renderAll();
+    });
+    return;
+  }
+
+  const cards = shopCardCache;
+  const totalUnique = cards.length;
+  const ownedUnique = cards.filter(c => ownedCount(crew!, c.id) > 0).length;
+
+  const sections = RARITY_ORDER_SHOP.map(rarity => {
+    const inRarity = cards.filter(c => c.rarity === rarity);
+    if (inRarity.length === 0) return '';
+    const tiles = inRarity.map(card => renderShopTile(card)).join('');
+    return `
+      <div style="margin-top:14px">
+        <div class="detail-label" style="color:${RARITY_COLOR[rarity]};font-size:11px;letter-spacing:1px">
+          ${rarity.toUpperCase()} (${RARITY_DC[rarity]} DC)
+        </div>
+        <div class="shop-grid">${tiles}</div>
+      </div>`;
+  }).join('');
+
+  const ackBanner = recentAcquisitions.length > 0
+    ? `<div style="padding:6px 8px;background:#0d1f0d;border:1px solid #2a4d2a;border-radius:6px;margin-bottom:10px;font-size:11px;color:#7de27d">
+         ${recentAcquisitions.map(a => `<div>✓ ${esc(a)}</div>`).join('')}
+       </div>`
+    : '';
+
   el.innerHTML = `
     <div class="panel" style="border-color:var(--amber)">
       <div class="panel-head" style="background:var(--amber);color:#000">Requisitions — Starfleet Tactical</div>
-      <div class="panel-body"><div class="empty">SHOP COMING ONLINE…</div></div>
+      <div class="panel-body">
+        <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:8px">
+          <div class="mono" style="color:var(--amber)">Credits: ${crew.dutyCredits} DC</div>
+          <div class="mono" style="color:#aaa">Collection: ${ownedUnique}/${totalUnique} unique</div>
+        </div>
+        ${ackBanner}
+        ${sections}
+      </div>
     </div>
   `;
+
+  wireShopInteractions();
+}
+
+async function loadShopCards(): Promise<CCGCard[]> {
+  if (shopCardCache) return shopCardCache;
+  const res = await fetch('/api/cards-meta');
+  if (!res.ok) return [];
+  const data = await res.json() as { cards: CCGCard[] };
+  shopCardCache = data.cards.filter(c => c.purchasable);
+  return shopCardCache!;
+}
+
+function renderShopTile(card: CCGCard): string {
+  if (!crew) return '';
+  const owned = ownedCount(crew, card.id);
+  const cap = copyCapForRarity(card.rarity);
+  const price = card.purchasePrice ?? 0;
+  const canAfford = crew.dutyCredits >= price;
+  const atCap = owned >= cap;
+  const showConfirm = pendingPurchaseCardId === card.id;
+
+  const rarityColor = RARITY_COLOR[card.rarity] ?? '#bbb';
+  const typeIcon = card.type === 'minion' ? '🧍' : card.type === 'spell' ? '✨' : '⚔️';
+  const stats = card.type === 'minion'
+    ? `<span class="mono" style="color:#ff9e7d">⚔${card.attack ?? 0}</span> <span class="mono" style="color:#7de27d">♥${card.health ?? 0}</span>`
+    : '';
+
+  let bottom: string;
+  if (showConfirm) {
+    bottom = `
+      <div style="font-size:11px;color:var(--amber)">Buy for ${price} DC?</div>
+      <div style="display:flex;gap:6px;margin-top:4px">
+        <button class="shop-confirm-btn" data-card-id="${card.id}" style="flex:1;background:var(--amber);color:#000;border:none;padding:4px;border-radius:4px;cursor:pointer;font-weight:700">[Y] CONFIRM</button>
+        <button class="shop-cancel-btn" style="flex:1;background:#333;color:#ddd;border:none;padding:4px;border-radius:4px;cursor:pointer">[Esc] CANCEL</button>
+      </div>`;
+  } else if (atCap && card.rarity === 'legendary') {
+    bottom = `<div class="mono" style="color:var(--amber);font-size:11px">OWNED ✓</div>`;
+  } else if (atCap) {
+    bottom = `<div class="mono" style="color:var(--amber);font-size:11px">Owned ${owned}/${cap}</div>`;
+  } else if (!canAfford) {
+    bottom = `<div class="mono" style="color:#888;font-size:10px">${owned > 0 ? `Owned ${owned}/${cap} · ` : ''}<span style="color:#c44">${price} DC (need ${price - crew.dutyCredits} more)</span></div>`;
+  } else {
+    bottom = `
+      <div class="mono" style="color:#aaa;font-size:10px">${owned > 0 ? `Owned ${owned}/${cap}` : ''}</div>
+      <button class="shop-buy-btn" data-card-id="${card.id}" style="margin-top:4px;width:100%;background:#0a0a0a;color:var(--amber);border:1px solid var(--amber);padding:4px;border-radius:4px;cursor:pointer;font-size:11px;font-weight:700">Buy ${price} DC</button>`;
+  }
+
+  return `
+    <div class="shop-tile" data-card-id="${card.id}" style="border:2px solid ${rarityColor};background:#0a0a0a;border-radius:8px;padding:8px;display:flex;flex-direction:column;gap:4px">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <span class="mono" style="color:var(--ltblue);font-weight:700">${card.cost}🔹</span>
+        <span>${typeIcon}</span>
+      </div>
+      <div class="mono" style="color:${rarityColor};font-weight:700;font-size:12px">${esc(card.name)}</div>
+      <div>${stats}</div>
+      <div style="font-size:10px;color:#aaa;line-height:1.25;flex:1">${esc(card.text ?? '')}</div>
+      ${bottom}
+    </div>`;
+}
+
+function wireShopInteractions(): void {
+  document.querySelectorAll('.shop-buy-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      const id = (btn as HTMLElement).dataset.cardId!;
+      pendingPurchaseCardId = id;
+      renderAll();
+    });
+  });
+  document.querySelectorAll('.shop-confirm-btn').forEach(btn => {
+    btn.addEventListener('click', async (e) => {
+      e.stopPropagation();
+      const id = (btn as HTMLElement).dataset.cardId!;
+      await confirmShopPurchase(id);
+    });
+  });
+  document.querySelectorAll('.shop-cancel-btn').forEach(btn => {
+    btn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      pendingPurchaseCardId = null;
+      renderAll();
+    });
+  });
+}
+
+async function confirmShopPurchase(_cardId: string): Promise<void> {
+  // Stub — T9 wires the real purchase flow.
+  pendingPurchaseCardId = null;
+  renderAll();
 }
 
 // ── Keyboard Handler ────────────────────────────────
