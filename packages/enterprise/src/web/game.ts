@@ -17,6 +17,7 @@ interface CrewMember {
   commendations: number;
   reprimands: number;
   relationships: Relationship[];
+  ownedCards?: Record<string, number>;
   assignmentsCompleted: number;
   shiftsCompleted: number;
 }
@@ -389,6 +390,9 @@ interface CCGCard {
   weaponDurability?: number;
   skillCheck?: { skill: string; dc: string; leans?: string | null; outcomes: Record<string, AbilityEffect> };
   requiresRelationship?: { npcId: string; respect?: number; trust?: number; friendship?: number };
+  purchasable?: boolean;
+  purchasePrice?: number;
+  deckExclude?: boolean;
 }
 
 interface BoardMinion {
