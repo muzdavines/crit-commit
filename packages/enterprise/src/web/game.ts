@@ -118,6 +118,7 @@ type Screen =
   | { id: 'relationships' }
   | { id: 'mission-log' }
   | { id: 'service-record' }
+  | { id: 'requisitions' }
   | { id: 'battle' }
   | { id: 'generating-battle' }
   | { id: 'generating-aftermath' };
@@ -591,6 +592,7 @@ function renderScreen(): void {
     case 'relationships': renderRelationships(el); break;
     case 'mission-log': renderMissionLog(el); break;
     case 'service-record': renderServiceRecord(el); break;
+    case 'requisitions': renderRequisitions(el); break;
   }
 }
 
@@ -628,6 +630,7 @@ function renderFooter(): void {
     <span class="key-hint">[3] Relationships</span>
     <span class="key-hint">[4] Mission Log</span>
     <span class="key-hint">[5] Service Record</span>
+    <span class="key-hint">[6] Requisitions</span>
     <span class="key-hint">[B] Back</span>
   `;
 }
@@ -680,7 +683,7 @@ function renderDashboard(el: HTMLElement): void {
         <p style="margin-top:6px"><strong style="color:var(--amber)">Duty Credits</strong> are earned by coding in Claude Code sessions. They're your currency for gameplay.</p>
         <p style="margin-top:6px">Press <span class="key-hint">[2]</span> to open <strong>Assignments</strong> — spend your credits on missions. Each assignment generates a unique narrative scene powered by AI. Read the scene, then choose your response.</p>
         <p style="margin-top:6px">Your choices shape your officer's <strong style="color:var(--purple)">reputation</strong>, build <strong style="color:var(--purple)">relationships</strong> with the crew, and determine your path to <strong style="color:var(--gold)">promotion</strong>.</p>
-        <p style="margin-top:10px;color:#666;font-size:12px">[1] Dashboard &nbsp; [2] Assignments &nbsp; [3] Relationships &nbsp; [4] Mission Log &nbsp; [5] Service Record &nbsp; [B] Back</p>
+        <p style="margin-top:10px;color:#666;font-size:12px">[1] Dashboard &nbsp; [2] Assignments &nbsp; [3] Relationships &nbsp; [4] Mission Log &nbsp; [5] Service Record &nbsp; [6] Requisitions &nbsp; [B] Back</p>
       </div>
     </div>
   `;
@@ -1534,6 +1537,18 @@ function renderServiceRecord(el: HTMLElement): void {
   `;
 }
 
+// ── Requisitions ────────────────────────────────────
+
+function renderRequisitions(el: HTMLElement): void {
+  if (!crew) return;
+  el.innerHTML = `
+    <div class="panel" style="border-color:var(--amber)">
+      <div class="panel-head" style="background:var(--amber);color:#000">Requisitions — Starfleet Tactical</div>
+      <div class="panel-body"><div class="empty">SHOP COMING ONLINE…</div></div>
+    </div>
+  `;
+}
+
 // ── Keyboard Handler ────────────────────────────────
 
 function handleKey(e: KeyboardEvent): void {
@@ -1611,6 +1626,7 @@ function handleKey(e: KeyboardEvent): void {
   if (key === '3') { screen = { id: 'relationships' }; renderAll(); return; }
   if (key === '4') { screen = { id: 'mission-log' }; renderAll(); return; }
   if (key === '5') { screen = { id: 'service-record' }; renderAll(); return; }
+  if (key === '6') { screen = { id: 'requisitions' }; renderAll(); return; }
 
   if (key === 'b') {
     window.location.href = 'main.html';
