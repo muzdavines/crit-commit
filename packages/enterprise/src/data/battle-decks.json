@@ -706,6 +706,256 @@
       "targeted": false,
       "text": "Restore 4 Hull to your hero.",
       "spell": { "kind": "heal", "target": "friendly_hero", "amount": 4 }
+    },
+    "sec-jr-tactical-analyst": {
+      "id": "sec-jr-tactical-analyst",
+      "name": "Junior Tactical Analyst",
+      "type": "minion",
+      "cost": 1,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 1,
+      "health": 3,
+      "text": "A sharp eye on the aft sensors.",
+      "purchasable": true,
+      "purchasePrice": 40
+    },
+    "sec-ready-room-briefing": {
+      "id": "sec-ready-room-briefing",
+      "name": "Ready Room Briefing",
+      "type": "spell",
+      "cost": 1,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": false,
+      "text": "Draw 2 cards.",
+      "spell": { "kind": "draw", "count": 2 },
+      "purchasable": true,
+      "purchasePrice": 40
+    },
+    "sec-phaser-cycle": {
+      "id": "sec-phaser-cycle",
+      "name": "Phaser Cycling",
+      "type": "spell",
+      "cost": 2,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "targeted": true,
+      "text": "Deal 1 damage to any target. Draw a card.",
+      "spell": { "kind": "compound", "effects": [
+        { "kind": "damage", "target": "any_minion", "amount": 1 },
+        { "kind": "draw", "count": 1 }
+      ]},
+      "purchasable": true,
+      "purchasePrice": 40
+    },
+    "sec-transporter-ambush": {
+      "id": "sec-transporter-ambush",
+      "name": "Transporter Ambush",
+      "type": "spell",
+      "cost": 2,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Summon a 2/2 Security Detail.",
+      "spell": { "kind": "summon", "cardId": "sec-security-detail", "count": 1 },
+      "purchasable": true,
+      "purchasePrice": 100
+    },
+    "sec-shield-escort": {
+      "id": "sec-shield-escort",
+      "name": "Shield Escort",
+      "type": "minion",
+      "cost": 3,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "rare",
+      "attack": 2,
+      "health": 4,
+      "keywords": ["shielded"],
+      "text": "Shielded. The first hit bounces.",
+      "purchasable": true,
+      "purchasePrice": 100
+    },
+    "sec-red-alert-drill": {
+      "id": "sec-red-alert-drill",
+      "name": "Red Alert Drill",
+      "type": "spell",
+      "cost": 3,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "rare",
+      "targeted": false,
+      "text": "Skill Check (Tactical, medium). CRIT: all friendlies +2/+2. SUCCESS: +1/+1. PARTIAL: +1/+0. SILVER: +0/+1 + draw. FAIL: nothing. CRIT FAIL: 2 self-damage.",
+      "skillCheck": {
+        "skill": "Tactical",
+        "dc": "medium",
+        "leans": "byTheBook",
+        "outcomes": {
+          "CRIT_SUCCESS": { "kind": "buff", "target": "all_friendly_minions", "attack": 2, "health": 2 },
+          "SUCCESS": { "kind": "buff", "target": "all_friendly_minions", "attack": 1, "health": 1 },
+          "PARTIAL": { "kind": "buff", "target": "all_friendly_minions", "attack": 1, "health": 0 },
+          "SILVER_LINING": { "kind": "compound", "effects": [
+            { "kind": "buff", "target": "all_friendly_minions", "attack": 0, "health": 1 },
+            { "kind": "draw", "count": 1 }
+          ]},
+          "FAILURE": { "kind": "buff", "target": "all_friendly_minions", "attack": 0, "health": 0 },
+          "CRIT_FAILURE": { "kind": "damage", "target": "friendly_hero", "amount": 2 }
+        }
+      },
+      "purchasable": true,
+      "purchasePrice": 100
+    },
+    "sec-worf-fire-at-will": {
+      "id": "sec-worf-fire-at-will",
+      "name": "Worf: Fire at Will",
+      "type": "spell",
+      "cost": 4,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "epic",
+      "targeted": false,
+      "text": "Four 1-damage pings to random enemy minions.",
+      "spell": { "kind": "compound", "effects": [
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 },
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 },
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 },
+        { "kind": "damage", "target": "random_enemy_minion", "amount": 1 }
+      ]},
+      "purchasable": true,
+      "purchasePrice": 250
+    },
+    "sec-worf-boarding-party": {
+      "id": "sec-worf-boarding-party",
+      "name": "Worf: Boarding Party",
+      "type": "spell",
+      "cost": 5,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "epic",
+      "targeted": false,
+      "text": "Skill Check (Tactical, hard). CRIT: summon 3 Boarding Teams. SUCCESS: 2. PARTIAL: 1. SILVER: draw 2. FAIL: draw 1. CRIT FAIL: 2 self-damage.",
+      "skillCheck": {
+        "skill": "Tactical",
+        "dc": "hard",
+        "leans": "bold",
+        "outcomes": {
+          "CRIT_SUCCESS": { "kind": "summon", "cardId": "sec-boarding-team", "count": 3 },
+          "SUCCESS": { "kind": "summon", "cardId": "sec-boarding-team", "count": 2 },
+          "PARTIAL": { "kind": "summon", "cardId": "sec-boarding-team", "count": 1 },
+          "SILVER_LINING": { "kind": "draw", "count": 2 },
+          "FAILURE": { "kind": "draw", "count": 1 },
+          "CRIT_FAILURE": { "kind": "damage", "target": "friendly_hero", "amount": 2 }
+        }
+      },
+      "purchasable": true,
+      "purchasePrice": 250
+    },
+    "sec-worf-brace-for-impact": {
+      "id": "sec-worf-brace-for-impact",
+      "name": "Worf: Brace for Impact",
+      "type": "spell",
+      "cost": 3,
+      "department": "Security",
+      "tier": 2,
+      "rarity": "epic",
+      "targeted": false,
+      "text": "Give all friendly minions +0/+2.",
+      "spell": { "kind": "buff", "target": "all_friendly_minions", "attack": 0, "health": 2 },
+      "purchasable": true,
+      "purchasePrice": 250
+    },
+    "sec-leg-picard": {
+      "id": "sec-leg-picard",
+      "name": "Picard, Captain of the Enterprise",
+      "type": "minion",
+      "cost": 7,
+      "department": "Security",
+      "tier": 3,
+      "rarity": "legendary",
+      "attack": 5,
+      "health": 6,
+      "text": "Battlecry: Gain 5 armor and draw 2 cards.",
+      "protocol": { "kind": "compound", "effects": [
+        { "kind": "armor", "amount": 5 },
+        { "kind": "draw", "count": 2 }
+      ]},
+      "flavor": "\"Make it so.\"",
+      "purchasable": true,
+      "purchasePrice": 600
+    },
+    "sec-leg-worf": {
+      "id": "sec-leg-worf",
+      "name": "Worf, Son of Mogh",
+      "type": "minion",
+      "cost": 6,
+      "department": "Security",
+      "tier": 3,
+      "rarity": "legendary",
+      "attack": 7,
+      "health": 5,
+      "keywords": ["intercept"],
+      "text": "Intercept. Battlecry: Deal 3 damage to a chosen minion.",
+      "protocol": { "kind": "damage", "target": "chosen_minion", "amount": 3 },
+      "flavor": "\"Qapla'!\"",
+      "purchasable": true,
+      "purchasePrice": 600
+    },
+    "sec-leg-riker": {
+      "id": "sec-leg-riker",
+      "name": "Riker, First Officer",
+      "type": "minion",
+      "cost": 6,
+      "department": "Security",
+      "tier": 3,
+      "rarity": "legendary",
+      "attack": 5,
+      "health": 5,
+      "text": "Battlecry: Summon a 2/2 Security Detail and a 2/4 Tactical Officer with Intercept.",
+      "protocol": { "kind": "compound", "effects": [
+        { "kind": "summon", "cardId": "sec-security-detail", "count": 1 },
+        { "kind": "summon", "cardId": "sec-tactical-officer", "count": 1 }
+      ]},
+      "flavor": "\"You have the bridge, Mr. Worf.\"",
+      "purchasable": true,
+      "purchasePrice": 600
+    },
+    "sec-leg-data": {
+      "id": "sec-leg-data",
+      "name": "Data, Android Officer",
+      "type": "minion",
+      "cost": 6,
+      "department": "Security",
+      "tier": 3,
+      "rarity": "legendary",
+      "attack": 5,
+      "health": 6,
+      "text": "Battlecry: Deal 2 damage to all enemy minions, then draw a card.",
+      "protocol": { "kind": "compound", "effects": [
+        { "kind": "damage", "target": "all_enemy_minions", "amount": 2 },
+        { "kind": "draw", "count": 1 }
+      ]},
+      "flavor": "\"Resistance is futile... to a degree.\"",
+      "purchasable": true,
+      "purchasePrice": 600
+    },
+    "sec-boarding-team": {
+      "id": "sec-boarding-team",
+      "name": "Boarding Team",
+      "type": "minion",
+      "cost": 2,
+      "department": "Security",
+      "tier": 1,
+      "rarity": "common",
+      "attack": 2,
+      "health": 2,
+      "keywords": ["rapid_deploy"],
+      "text": "Rapid Deploy. (Summoned only.)",
+      "deckExclude": true
     }
   },
   "decks": {
