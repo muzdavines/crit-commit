@@ -206,12 +206,6 @@ export function buildPlayerDeck(crew: CrewMember, department: Department): CCGCa
 
   // ── Phase 2: fill remaining slots from preset deck list ────────────────
   const presetIds = getPlayerDeckIds(department);
-  // Count how many times each id appears in the preset so we can track remaining slots.
-  const presetCountsRemaining: Record<string, number> = {};
-  for (const id of presetIds) {
-    presetCountsRemaining[id] = (presetCountsRemaining[id] ?? 0) + 1;
-  }
-
   for (const id of presetIds) {
     if (out.length >= DECK_SIZE) break;
 
