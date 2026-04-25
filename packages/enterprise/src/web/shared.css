@@ -159,3 +159,18 @@ body {
   0% { transform: translateX(-100%); }
   100% { transform: translateX(350%); }
 }
+
+/* -- Requisitions shop -- */
+.shop-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 10px;
+  margin-top: 6px;
+}
+.shop-tile {
+  min-height: 160px;
+  transition: transform 60ms ease;
+}
+.shop-tile:hover { transform: translateY(-1px); }
+.shop-buy-btn:hover { background: var(--amber) !important; color: #000 !important; }
+.shop-confirm-btn:hover { filter: brightness(1.2); }
