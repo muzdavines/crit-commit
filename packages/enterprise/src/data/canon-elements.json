@@ -1,0 +1,427 @@
+{
+  "species": [
+    {
+      "name": "Klingons",
+      "traits": "Warrior culture obsessed with honor, ritual, and family legacy; quick to anger, loyal to oath-brothers, politically volatile",
+      "commonConflicts": ["personal_crisis", "diplomatic_impasse", "political_intrigue", "espionage", "moral_dilemma"],
+      "weight": 9,
+      "episodeAppearances": 18
+    },
+    {
+      "name": "Romulans",
+      "traits": "Cold, calculating, insular; masters of espionage, deception, and long-game political manipulation",
+      "commonConflicts": ["espionage", "diplomatic_impasse", "first_contact", "temporal_anomaly"],
+      "weight": 10,
+      "episodeAppearances": 20
+    },
+    {
+      "name": "Ferengi",
+      "traits": "Acquisitive, greedy, opportunistic traders who view profit as the supreme virtue; often underestimated",
+      "commonConflicts": ["hostage_situation", "first_contact", "espionage", "moral_dilemma"],
+      "weight": 7,
+      "episodeAppearances": 10
+    },
+    {
+      "name": "Q",
+      "traits": "Omnipotent, capricious trickster with godlike power; tests humanity through impossible scenarios and moral puzzles",
+      "commonConflicts": ["moral_dilemma", "first_contact", "personal_crisis", "temporal_anomaly"],
+      "weight": 7,
+      "episodeAppearances": 8
+    },
+    {
+      "name": "Borg",
+      "traits": "Collective cybernetic hive-mind that assimilates all life; existential threat driven by perfection through consumption",
+      "commonConflicts": ["technological_anomaly", "first_contact", "personal_crisis", "moral_dilemma"],
+      "weight": 7,
+      "episodeAppearances": 7
+    },
+    {
+      "name": "Cardassians",
+      "traits": "Authoritarian, militaristic, pragmatic; masters of interrogation and occupation politics, holding grudges across treaties",
+      "commonConflicts": ["espionage", "diplomatic_impasse", "moral_dilemma", "political_intrigue"],
+      "weight": 6,
+      "episodeAppearances": 8
+    },
+    {
+      "name": "Vulcans",
+      "traits": "Logical, emotionally disciplined, telepathic; rigorous scholars and diplomats who value reason over passion",
+      "commonConflicts": ["medical_mystery", "espionage", "diplomatic_impasse"],
+      "weight": 5,
+      "episodeAppearances": 6
+    },
+    {
+      "name": "Betazoids",
+      "traits": "Telepathic and empathic; socially open, emotionally transparent, capable of reading feelings and intentions",
+      "commonConflicts": ["espionage", "hostage_situation", "personal_crisis", "first_contact"],
+      "weight": 5,
+      "episodeAppearances": 5
+    },
+    {
+      "name": "Bajorans",
+      "traits": "Deeply spiritual refugees with a history of occupation; fierce, proud, driven by faith and resistance",
+      "commonConflicts": ["espionage", "moral_dilemma"],
+      "weight": 4,
+      "episodeAppearances": 4
+    },
+    {
+      "name": "Trill",
+      "traits": "Symbiotic species where long-lived symbionts pass between humanoid hosts, carrying lifetimes of memory",
+      "commonConflicts": ["moral_dilemma", "personal_crisis"],
+      "weight": 2,
+      "episodeAppearances": 1
+    },
+    {
+      "name": "Tamarians",
+      "traits": "Metaphorical communicators who speak only in historical and mythological references; alien to conventional language",
+      "commonConflicts": ["first_contact"],
+      "weight": 2,
+      "episodeAppearances": 1
+    },
+    {
+      "name": "Pakleds",
+      "traits": "Slow-seeming, deceptively cunning scavengers who feign stupidity to acquire technology",
+      "commonConflicts": ["hostage_situation"],
+      "weight": 2,
+      "episodeAppearances": 1
+    },
+    {
+      "name": "Sheliak",
+      "traits": "Ruthlessly legalistic non-humanoids who regard humans as beneath notice; contracts are weapons",
+      "commonConflicts": ["diplomatic_impasse"],
+      "weight": 2,
+      "episodeAppearances": 1
+    },
+    {
+      "name": "Iconians",
+      "traits": "Ancient vanished civilization whose gateway technology threatens anyone who rediscovers it",
+      "commonConflicts": ["technological_anomaly"],
+      "weight": 2,
+      "episodeAppearances": 1
+    },
+    {
+      "name": "Devidians",
+      "traits": "Temporal predators who harvest neural energy by reaching backward through time",
+      "commonConflicts": ["temporal_anomaly"],
+      "weight": 2,
+      "episodeAppearances": 2
+    },
+    {
+      "name": "Yridians",
+      "traits": "Information-brokers and mercenaries who sell secrets to the highest bidder",
+      "commonConflicts": ["espionage"],
+      "weight": 2,
+      "episodeAppearances": 2
+    },
+    {
+      "name": "Crystalline Entity",
+      "traits": "Vast crystalline life-form that strips planets of biological matter; motive ambiguous, possibly unaware",
+      "commonConflicts": ["first_contact", "moral_dilemma"],
+      "weight": 2,
+      "episodeAppearances": 2
+    },
+    {
+      "name": "Traveler's species",
+      "traits": "Incorporeal thought-beings whose concentration bends space, time, and reality itself",
+      "commonConflicts": ["technological_anomaly", "temporal_anomaly"],
+      "weight": 2,
+      "episodeAppearances": 2
+    },
+    {
+      "name": "Energy entity",
+      "traits": "Non-corporeal beings composed of pure energy who possess, communicate with, or study humanoids",
+      "commonConflicts": ["first_contact", "technological_anomaly", "personal_crisis"],
+      "weight": 4,
+      "episodeAppearances": 5
+    },
+    {
+      "name": "Ancient humanoids",
+      "traits": "Long-vanished progenitor species whose seeded DNA connects all humanoid life across the galaxy",
+      "commonConflicts": ["first_contact"],
+      "weight": 2,
+      "episodeAppearances": 1
+    }
+  ],
+  "conflictTypes": [
+    {
+      "name": "first_contact",
+      "description": "Initial encounter with an unknown species or civilization, with protocol, misunderstanding, and discovery at stake",
+      "weight": 8
+    },
+    {
+      "name": "technological_anomaly",
+      "description": "Malfunctioning, alien, or unknown technology threatens ship, crew, or reality itself",
+      "weight": 9
+    },
+    {
+      "name": "moral_dilemma",
+      "description": "Ethical conflict with no clean answer, testing Prime Directive, identity, or cultural respect",
+      "weight": 10
+    },
+    {
+      "name": "espionage",
+      "description": "Infiltration, deception, sabotage, or covert missions that threaten interstellar politics",
+      "weight": 9
+    },
+    {
+      "name": "medical_mystery",
+      "description": "Contagion, neural parasite, aging, or bio-anomaly that must be diagnosed and cured under time pressure",
+      "weight": 7
+    },
+    {
+      "name": "hostage_situation",
+      "description": "Crew, civilians, or leaders held captive, forcing rescue, negotiation, or tactical deception",
+      "weight": 4
+    },
+    {
+      "name": "diplomatic_impasse",
+      "description": "Negotiation stalls between factions with incompatible demands; peace hinges on creative solution",
+      "weight": 8
+    },
+    {
+      "name": "personal_crisis",
+      "description": "A crewmember faces an identity, family, grief, or career crossroads that tests who they are",
+      "weight": 10
+    },
+    {
+      "name": "temporal_anomaly",
+      "description": "Time loops, paradoxes, alternate timelines, or displacement threaten reality's stability",
+      "weight": 7
+    },
+    {
+      "name": "holodeck_malfunction",
+      "description": "Simulation escapes its parameters, trapping crew or spawning sentient fictional adversaries",
+      "weight": 4
+    },
+    {
+      "name": "political_intrigue",
+      "description": "Succession crises, factional conspiracies, and power plays within or between major powers",
+      "weight": 3
+    }
+  ],
+  "settings": [
+    { "name": "USS Enterprise-D (general)", "weight": 10 },
+    { "name": "Main Engineering", "weight": 6 },
+    { "name": "Bridge", "weight": 6 },
+    { "name": "Sickbay", "weight": 5 },
+    { "name": "Holodeck", "weight": 6 },
+    { "name": "Ten-Forward", "weight": 4 },
+    { "name": "remote planet surface", "weight": 9 },
+    { "name": "derelict starship", "weight": 5 },
+    { "name": "alien vessel", "weight": 5 },
+    { "name": "Federation colony", "weight": 6 },
+    { "name": "starbase", "weight": 4 },
+    { "name": "Neutral Zone", "weight": 5 },
+    { "name": "Klingon space", "weight": 4 },
+    { "name": "Romulan warbird", "weight": 3 },
+    { "name": "deep space anomaly", "weight": 5 },
+    { "name": "alien homeworld", "weight": 5 }
+  ],
+  "twists": [
+    {
+      "name": "not_what_it_seems",
+      "description": "The apparent threat, ally, or artifact is revealed to be something entirely different",
+      "weight": 10
+    },
+    {
+      "name": "hidden_identity",
+      "description": "A trusted figure is secretly a spy, shapeshifter, android, or impostor",
+      "weight": 8
+    },
+    {
+      "name": "compassion_transcends_protocol",
+      "description": "Breaking the rules through empathy turns out to be the correct moral choice",
+      "weight": 7
+    },
+    {
+      "name": "sacrifice_required",
+      "description": "A crewmember or ally must give up life, memory, or identity to save others",
+      "weight": 8
+    },
+    {
+      "name": "technobabble_solution",
+      "description": "A last-minute technical insight (polarity, modulation, field) resolves the immediate crisis",
+      "weight": 6
+    },
+    {
+      "name": "false_flag",
+      "description": "An event blamed on one party was actually orchestrated by a third to manipulate outcomes",
+      "weight": 6
+    },
+    {
+      "name": "empathy_solves_it",
+      "description": "Understanding the adversary's fear, grief, or need defuses the conflict non-violently",
+      "weight": 7
+    },
+    {
+      "name": "moral_paradox",
+      "description": "The right answer and the lawful answer point in opposite directions, forcing a principled stand",
+      "weight": 6
+    },
+    {
+      "name": "time_loop_escape",
+      "description": "Pattern recognition across a repeating event lets the crew break a temporal trap",
+      "weight": 4
+    },
+    {
+      "name": "rules_must_be_broken",
+      "description": "Prime Directive or Starfleet policy is violated (or creatively reinterpreted) to achieve the just outcome",
+      "weight": 6
+    },
+    {
+      "name": "hidden_benevolence",
+      "description": "A frightening or hostile-seeming entity is revealed to be acting from compassion or need",
+      "weight": 5
+    },
+    {
+      "name": "villain_defeats_self",
+      "description": "The antagonist's own hubris, obsession, or machinery becomes the instrument of their downfall",
+      "weight": 5
+    }
+  ],
+  "stakesLevels": [
+    {
+      "name": "personal",
+      "description": "A single crewmember's identity, relationship, career, or psyche is at stake",
+      "weight": 10
+    },
+    {
+      "name": "crewmate",
+      "description": "The life or autonomy of a specific officer, friend, or family member hangs in the balance",
+      "weight": 8
+    },
+    {
+      "name": "ship",
+      "description": "The Enterprise itself faces destruction, compromise, or loss of control",
+      "weight": 9
+    },
+    {
+      "name": "colony",
+      "description": "A planetary population, outpost, or civilian settlement faces extinction or catastrophe",
+      "weight": 8
+    },
+    {
+      "name": "federation",
+      "description": "Interstellar treaties, war, or the integrity of Starfleet itself is on the line",
+      "weight": 6
+    },
+    {
+      "name": "existential",
+      "description": "Humanity, reality, or entire timelines could cease to exist",
+      "weight": 4
+    }
+  ],
+  "tones": [
+    { "name": "tense", "weight": 10 },
+    { "name": "mysterious", "weight": 10 },
+    { "name": "poignant", "weight": 9 },
+    { "name": "philosophical", "weight": 8 },
+    { "name": "action", "weight": 6 },
+    { "name": "humorous", "weight": 5 },
+    { "name": "hopeful", "weight": 4 },
+    { "name": "horror", "weight": 3 }
+  ],
+  "characterArchetypes": [
+    {
+      "name": "defector",
+      "description": "An officer or agent abandoning their people or cause, bringing secrets and suspicion",
+      "weight": 6
+    },
+    {
+      "name": "refugee",
+      "description": "A survivor fleeing persecution, disaster, or cultural erasure, seeking sanctuary",
+      "weight": 5
+    },
+    {
+      "name": "mentor",
+      "description": "An elder teacher, admiral, or legend whose wisdom or fall shapes the crew",
+      "weight": 6
+    },
+    {
+      "name": "prodigal_child",
+      "description": "A young protegé, cadet, or crewmember coming of age through crisis",
+      "weight": 7
+    },
+    {
+      "name": "rival",
+      "description": "A counterpart captain, scientist, or officer whose competence forces comparison",
+      "weight": 5
+    },
+    {
+      "name": "fanatic",
+      "description": "A zealot, terrorist, or ideologue whose unwavering conviction endangers everyone",
+      "weight": 5
+    },
+    {
+      "name": "impostor",
+      "description": "A spy, shapeshifter, hologram, or double wearing a familiar face",
+      "weight": 7
+    },
+    {
+      "name": "ghost_from_past",
+      "description": "An old flame, former crewmate, or estranged family member resurfacing with unresolved baggage",
+      "weight": 7
+    },
+    {
+      "name": "prisoner",
+      "description": "A captive whose rescue, interrogation, or escape drives the action",
+      "weight": 5
+    },
+    {
+      "name": "scientist",
+      "description": "A brilliant but obsessive researcher whose work creates the week's crisis",
+      "weight": 7
+    },
+    {
+      "name": "child",
+      "description": "An orphan, ward, or young civilian whose vulnerability raises the emotional stakes",
+      "weight": 6
+    },
+    {
+      "name": "diplomat",
+      "description": "An ambassador or envoy navigating treaties, rituals, and intercultural minefields",
+      "weight": 6
+    },
+    {
+      "name": "rogue_captain",
+      "description": "A Starfleet officer operating outside the chain of command for reasons of conscience or obsession",
+      "weight": 4
+    },
+    {
+      "name": "trickster",
+      "description": "A con artist, charming rogue, or omnipotent prankster bending the rules for their own ends",
+      "weight": 4
+    },
+    {
+      "name": "elder_statesman",
+      "description": "A legendary Starfleet or alien figure late in their career, carrying reputation and regret",
+      "weight": 4
+    }
+  ],
+  "weightedCombinations": [
+    { "species": "Borg", "conflictType": "technological_anomaly", "boost": 5 },
+    { "species": "Borg", "conflictType": "first_contact", "boost": 4 },
+    { "species": "Borg", "conflictType": "moral_dilemma", "boost": 3 },
+    { "species": "Q", "conflictType": "moral_dilemma", "boost": 5 },
+    { "species": "Q", "conflictType": "temporal_anomaly", "boost": 4 },
+    { "species": "Q", "conflictType": "personal_crisis", "boost": 3 },
+    { "species": "Romulans", "conflictType": "espionage", "boost": 5 },
+    { "species": "Romulans", "conflictType": "diplomatic_impasse", "boost": 4 },
+    { "species": "Romulans", "conflictType": "temporal_anomaly", "boost": 3 },
+    { "species": "Klingons", "conflictType": "political_intrigue", "boost": 5 },
+    { "species": "Klingons", "conflictType": "personal_crisis", "boost": 4 },
+    { "species": "Klingons", "conflictType": "diplomatic_impasse", "boost": 3 },
+    { "species": "Cardassians", "conflictType": "espionage", "boost": 5 },
+    { "species": "Cardassians", "conflictType": "diplomatic_impasse", "boost": 4 },
+    { "species": "Ferengi", "conflictType": "hostage_situation", "boost": 4 },
+    { "species": "Ferengi", "conflictType": "moral_dilemma", "boost": 2 },
+    { "species": "Betazoids", "conflictType": "personal_crisis", "boost": 3 },
+    { "species": "Vulcans", "conflictType": "medical_mystery", "boost": 3 },
+    { "species": "Bajorans", "conflictType": "espionage", "boost": 4 },
+    { "species": "Energy entity", "conflictType": "first_contact", "boost": 4 },
+    { "species": "Energy entity", "conflictType": "technological_anomaly", "boost": 3 },
+    { "species": "Tamarians", "conflictType": "first_contact", "boost": 5 },
+    { "species": "Devidians", "conflictType": "temporal_anomaly", "boost": 5 },
+    { "species": "Iconians", "conflictType": "technological_anomaly", "boost": 5 },
+    { "species": "Crystalline Entity", "conflictType": "first_contact", "boost": 4 }
+  ]
+}

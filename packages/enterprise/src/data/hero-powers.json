@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "notes": "Hero powers by department. 2 mana, once per turn. targeted=true means it requires picking a target on the board.",
+  "powers": {
+    "Security": {
+      "id": "hp_return_fire",
+      "name": "Return Fire",
+      "cost": 2,
+      "text": "2 damage to any target.",
+      "department": "Security",
+      "targeted": true,
+      "effect": { "kind": "damage", "target": "any_minion", "amount": 2 }
+    },
+    "Engineering": {
+      "id": "hp_reinforce",
+      "name": "Reinforce",
+      "cost": 2,
+      "text": "Gain 2 Armor.",
+      "department": "Engineering",
+      "targeted": false,
+      "effect": { "kind": "armor", "amount": 2 }
+    },
+    "Science": {
+      "id": "hp_analyze",
+      "name": "Analyze",
+      "cost": 2,
+      "text": "Draw a card.",
+      "department": "Science",
+      "targeted": false,
+      "effect": { "kind": "draw", "count": 1 }
+    },
+    "Medical": {
+      "id": "hp_stabilize",
+      "name": "Stabilize",
+      "cost": 2,
+      "text": "Restore 3 Health to a minion or hero.",
+      "department": "Medical",
+      "targeted": true,
+      "effect": { "kind": "heal", "target": "chosen_minion", "amount": 3 }
+    },
+    "Operations": {
+      "id": "hp_cross_route",
+      "name": "Cross-route Power",
+      "cost": 2,
+      "text": "Gain +1 mana this turn only.",
+      "department": "Operations",
+      "targeted": false,
+      "effect": { "kind": "gain_mana", "amount": 1, "thisTurnOnly": true }
+    },
+    "Flight Control": {
+      "id": "hp_evasive",
+      "name": "Evasive Pattern",
+      "cost": 2,
+      "text": "Give a friendly minion +1/+1.",
+      "department": "Flight Control",
+      "targeted": true,
+      "effect": { "kind": "buff", "target": "friendly_minion", "attack": 1, "health": 1 }
+    }
+  },
+  "enemyPowers": {
+    "romulan_warbird": {
+      "id": "hp_romulan_cloak",
+      "name": "Cloak",
+      "cost": 2,
+      "text": "Draw a card.",
+      "department": "Security",
+      "targeted": false,
+      "effect": { "kind": "draw", "count": 1 }
+    },
+    "klingon_bird_of_prey": {
+      "id": "hp_klingon_bloodwrath",
+      "name": "Blood Wrath",
+      "cost": 2,
+      "text": "2 damage to any target.",
+      "department": "Security",
+      "targeted": true,
+      "effect": { "kind": "damage", "target": "any_minion", "amount": 2 }
+    },
+    "cardassian_galor": {
+      "id": "hp_cardassian_occupation",
+      "name": "Occupation",
+      "cost": 2,
+      "text": "Deal 1 damage to all enemy minions.",
+      "department": "Security",
+      "targeted": false,
+      "effect": { "kind": "damage", "target": "all_enemy_minions", "amount": 1 }
+    },
+    "ferengi_marauder": {
+      "id": "hp_ferengi_profit",
+      "name": "Profit Motive",
+      "cost": 2,
+      "text": "Gain +1 mana this turn only.",
+      "department": "Operations",
+      "targeted": false,
+      "effect": { "kind": "gain_mana", "amount": 1, "thisTurnOnly": true }
+    },
+    "borg_cube": {
+      "id": "hp_borg_assimilate",
+      "name": "Assimilate",
+      "cost": 2,
+      "text": "Give a friendly minion +1/+1.",
+      "department": "Engineering",
+      "targeted": true,
+      "effect": { "kind": "buff", "target": "friendly_minion", "attack": 1, "health": 1 }
+    }
+  }
+}
