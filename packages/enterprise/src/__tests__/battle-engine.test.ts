@@ -14,6 +14,7 @@ import {
   getCard,
   newBoardMinion,
   shuffle,
+  buildPlayerDeck,
   _resetDataCache,
   STARTING_HULL,
   BOARD_SIZE_MAX,
@@ -590,5 +591,68 @@ describe('applyEffect', () => {
     applyEffect(s, 'player', { kind: 'buff', target: 'all_friendly_minions', attack: 1 });
     expect(m1.attack).toBe(2); // was 1
     expect(m2.attack).toBe(3); // was 2
+  });
+});
+
+// ── buildPlayerDeck — owned cards seeding ────────────
+
+describe('buildPlayerDeck — owned cards seeding', () => {
+  it('seeds owned legendary into the deck (1 copy)', () => {
+    const crew = createCrewMember('c1', 'T', Department.SECURITY);
+    crew.skills.Tactical = 4;
+    crew.ownedCards = { 'sec-leg-picard': 1 };
+    const deck = buildPlayerDeck(crew, Department.SECURITY);
+    expect(deck.length).toBe(20);
+    expect(deck.filter(c => c.id === 'sec-leg-picard').length).toBe(1);
+  });
+
+  it('seeds owned non-legendary up to its owned count (e.g., 2 copies)', () => {
+    const crew = createCrewMember('c1', 'T', Department.SECURITY);
+    crew.skills.Tactical = 4;
+    crew.ownedCards = { 'sec-phaser-cycle': 2 };
+    const deck = buildPlayerDeck(crew, Department.SECURITY);
+    expect(deck.filter(c => c.id === 'sec-phaser-cycle').length).toBe(2);
+  });
+
+  it('caps seeded copies at the rarity copy-cap even if ownedCards has more', () => {
+    const crew = createCrewMember('c1', 'T', Department.SECURITY);
+    crew.skills.Tactical = 4;
+    crew.ownedCards = { 'sec-leg-picard': 5 }; // illegal state, but defensive
+    const deck = buildPlayerDeck(crew, Department.SECURITY);
+    expect(deck.filter(c => c.id === 'sec-leg-picard').length).toBe(1);
+  });
+
+  it('never includes cards flagged deckExclude', () => {
+    const crew = createCrewMember('c1', 'T', Department.SECURITY);
+    crew.skills.Tactical = 4;
+    crew.ownedCards = { 'sec-boarding-team': 5 };
+    const deck = buildPlayerDeck(crew, Department.SECURITY);
+    expect(deck.filter(c => c.id === 'sec-boarding-team').length).toBe(0);
+  });
+
+  it('keeps deck size at 20 even when seeding pushes things out', () => {
+    const crew = createCrewMember('c1', 'T', Department.SECURITY);
+    crew.skills.Tactical = 4;
+    crew.ownedCards = {
+      'sec-leg-picard': 1,
+      'sec-leg-worf': 1,
+      'sec-leg-riker': 1,
+      'sec-leg-data': 1,
+      'sec-phaser-cycle': 2,
+      'sec-shield-escort': 2,
+    };
+    const deck = buildPlayerDeck(crew, Department.SECURITY);
+    expect(deck.length).toBe(20);
+    expect(deck.filter(c => c.id === 'sec-leg-picard').length).toBe(1);
+    expect(deck.filter(c => c.id === 'sec-phaser-cycle').length).toBe(2);
+  });
+
+  it('falls back to existing tier-gated behavior for crew with no ownedCards', () => {
+    const crew = createCrewMember('c1', 'T', Department.SECURITY);
+    crew.skills.Tactical = 1;
+    const deck = buildPlayerDeck(crew, Department.SECURITY);
+    expect(deck.length).toBe(20);
+    const purchasables = deck.filter(c => c.purchasable);
+    expect(purchasables.length).toBe(0);
   });
 });

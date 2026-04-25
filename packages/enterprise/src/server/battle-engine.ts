@@ -144,26 +144,98 @@ export function cardAvailableTo(card: CCGCard, crew: CrewMember): boolean {
   return true;
 }
 
+const DECK_SIZE = 20;
+
+function rarityCopyCap(rarity: string): number {
+  return rarity === 'legendary' ? 1 : 2;
+}
+
+const RARITY_ORDER: Record<string, number> = {
+  legendary: 0,
+  epic: 1,
+  rare: 2,
+  common: 3,
+};
+
 /**
  * Resolve a department deck list into concrete CCGCard[] for a given crew.
- * Swaps out any cards the crew doesn't qualify for with a common neutral substitute.
+ *
+ * Phase 1 — seed owned cards first (rarity-capped, deckExclude skipped).
+ *   Owned cards bypass tier gating — ownership implies the card was purchased.
+ *   Seeding order: legendary → epic → rare → common.
+ *
+ * Phase 2 — fill remaining slots from the preset department deck list.
+ *   Each slot either uses the card (if tier-available) or substitutes with
+ *   a common neutral stand-in. deckExclude cards are never drafted here.
+ *
+ * Final deck is always trimmed to exactly DECK_SIZE (20).
  */
 export function buildPlayerDeck(crew: CrewMember, department: Department): CCGCard[] {
   loadAll();
-  const ids = getPlayerDeckIds(department);
+
+  // ── Phase 1: seed owned cards ──────────────────────────────────────────
+  const ownedCards = crew.ownedCards ?? {};
+
+  // Sort owned card entries by rarity priority (legendary first)
+  const ownedEntries = Object.entries(ownedCards).sort(([aId], [bId]) => {
+    const aCard = cardDB![aId];
+    const bCard = cardDB![bId];
+    const aOrder = aCard ? (RARITY_ORDER[aCard.rarity] ?? 99) : 99;
+    const bOrder = bCard ? (RARITY_ORDER[bCard.rarity] ?? 99) : 99;
+    return aOrder - bOrder;
+  });
+
   const out: CCGCard[] = [];
-  for (const id of ids) {
+  for (const [id, ownedCount] of ownedEntries) {
     const card = cardDB![id];
     if (!card) continue;
+    if (card.deckExclude) continue;
+    const cap = rarityCopyCap(card.rarity);
+    const copies = Math.min(ownedCount, cap);
+    for (let i = 0; i < copies; i++) {
+      out.push({ ...card });
+    }
+  }
+
+  // Track how many of each id we've already seeded so the fill phase knows
+  // how many more copies are still available from the preset list.
+  const seededCounts: Record<string, number> = {};
+  for (const card of out) {
+    seededCounts[card.id] = (seededCounts[card.id] ?? 0) + 1;
+  }
+
+  // ── Phase 2: fill remaining slots from preset deck list ────────────────
+  const presetIds = getPlayerDeckIds(department);
+  // Count how many times each id appears in the preset so we can track remaining slots.
+  const presetCountsRemaining: Record<string, number> = {};
+  for (const id of presetIds) {
+    presetCountsRemaining[id] = (presetCountsRemaining[id] ?? 0) + 1;
+  }
+
+  for (const id of presetIds) {
+    if (out.length >= DECK_SIZE) break;
+
+    const card = cardDB![id];
+    if (!card) continue;
+    if (card.deckExclude) continue;
+
+    // Skip preset slots that are already covered by owned-card seeding.
+    if ((seededCounts[id] ?? 0) > 0) {
+      seededCounts[id]--;
+      continue;
+    }
+
     if (cardAvailableTo(card, crew)) {
       out.push({ ...card });
     } else {
-      // Substitute with a tier-1 common: Tactical Ensign is a fine neutral stand-in
+      // Substitute with a tier-1 common stand-in
       const sub = cardDB!['sec-tactical-ensign'];
       if (sub) out.push({ ...sub });
     }
   }
-  return out;
+
+  // ── Trim defensively ──────────────────────────────────────────────────
+  return out.slice(0, DECK_SIZE);
 }
 
 export function buildEnemyDeck(archetypeId: string): CCGCard[] {
