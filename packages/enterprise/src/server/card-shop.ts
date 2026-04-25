@@ -1,6 +1,4 @@
-import { CCGCard, CrewMember } from '../types.js';
-
-export type Rarity = 'common' | 'rare' | 'epic' | 'legendary';
+import { CCGCard, CrewMember, Rarity } from '../types.js';
 
 export const RARITY_PRICES: Record<Rarity, number> = {
   common: 40,
@@ -14,10 +12,9 @@ export type CanBuyReason =
   | 'insufficient_credits'
   | 'already_at_cap';
 
-export interface CanBuyResult {
-  ok: boolean;
-  reason?: CanBuyReason;
-}
+export type CanBuyResult =
+  | { ok: true }
+  | { ok: false; reason: CanBuyReason };
 
 /**
  * Max copies a crew may own of a given card. Hearthstone convention —

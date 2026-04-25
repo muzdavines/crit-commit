@@ -8,7 +8,7 @@ function mkPurchasable(overrides: Partial<CCGCard> = {}): CCGCard {
     name: 'Test Card',
     type: 'spell',
     cost: 2,
-    department: 'Security' as any,
+    department: Department.SECURITY,
     tier: 1,
     rarity: 'common',
     text: 'A test card.',
@@ -86,7 +86,7 @@ describe('buyCard', () => {
     const before = { credits: crew.dutyCredits, owned: { ...crew.ownedCards } };
     const r = buyCard(crew, mkPurchasable());
     expect(r.ok).toBe(false);
-    expect(r.reason).toBe('insufficient_credits');
+    if (!r.ok) expect(r.reason).toBe('insufficient_credits');
     expect(crew.dutyCredits).toBe(before.credits);
     expect(crew.ownedCards).toEqual(before.owned);
   });
