@@ -61,3 +61,10 @@ describe('Narrative State — applyConsequences', () => {
     expect(data?.respect).toBe(10);
   });
 });
+
+describe('createCrewMember', () => {
+  it('initializes ownedCards to an empty object', () => {
+    const crew = createCrewMember('crew-test', 'Test', Department.SECURITY);
+    expect(crew.ownedCards).toEqual({});
+  });
+});

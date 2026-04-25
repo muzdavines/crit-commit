@@ -65,6 +65,8 @@ export interface CrewMember {
   commendations: number;
   reprimands: number;
   relationships: Relationship[];
+  /** cardId → count owned. Used by the Requisitions shop and the deckbuilder. */
+  ownedCards: Record<string, number>;
   assignmentsCompleted: number;
   shiftsCompleted: number;
   createdAt: string;
@@ -138,6 +140,7 @@ export function createCrewMember(
     commendations: 0,
     reprimands: 0,
     relationships: [],
+    ownedCards: {},
     assignmentsCompleted: 0,
     shiftsCompleted: 0,
     createdAt: new Date().toISOString(),
