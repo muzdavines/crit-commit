@@ -1698,8 +1698,42 @@ function wireShopInteractions(): void {
   });
 }
 
-async function confirmShopPurchase(_cardId: string): Promise<void> {
-  // Stub — T9 wires the real purchase flow.
+async function confirmShopPurchase(cardId: string): Promise<void> {
+  if (!crew || !shopCardCache) {
+    pendingPurchaseCardId = null;
+    renderAll();
+    return;
+  }
+  const card = shopCardCache.find(c => c.id === cardId);
+  if (!card) {
+    pendingPurchaseCardId = null;
+    renderAll();
+    return;
+  }
+
+  const owned = (crew.ownedCards ?? {})[card.id] ?? 0;
+  const cap = copyCapForRarity(card.rarity);
+  const price = card.purchasePrice ?? 0;
+
+  // Guard: mirrors server-side canBuy checks
+  if (!card.purchasable || owned >= cap || crew.dutyCredits < price) {
+    pendingPurchaseCardId = null;
+    renderAll();
+    return;
+  }
+
+  // Apply purchase
+  if (!crew.ownedCards) crew.ownedCards = {};
+  crew.dutyCredits -= price;
+  crew.ownedCards[card.id] = owned + 1;
+
+  // Persist via existing crew save endpoint
+  await saveCrewData();
+
+  // Acquisition log: keep the last 3
+  recentAcquisitions.unshift(`Acquired ${card.name}.`);
+  if (recentAcquisitions.length > 3) recentAcquisitions.length = 3;
+
   pendingPurchaseCardId = null;
   renderAll();
 }
@@ -1773,6 +1807,23 @@ function handleKey(e: KeyboardEvent): void {
       renderAll();
     }
     return;
+  }
+
+  // Requisitions screen — confirm/cancel pending purchase
+  if (screen.id === 'requisitions') {
+    if (pendingPurchaseCardId) {
+      const k = e.key.toLowerCase();
+      if (k === 'y' || k === 'enter') {
+        void confirmShopPurchase(pendingPurchaseCardId);
+        return;
+      }
+      if (k === 'escape') {
+        pendingPurchaseCardId = null;
+        renderAll();
+        return;
+      }
+    }
+    // fall through to normal nav keys (1-6, B)
   }
 
   // Navigation
